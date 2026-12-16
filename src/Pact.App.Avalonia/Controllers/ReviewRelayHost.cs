@@ -101,7 +101,7 @@ internal sealed class ReviewRelayHost(
 				cancellationToken);
 			_trace($"review-launch phase=activated reviewer={reviewerSessionId} plan={plan} "
 				+ $"running={_runtimeCoordinator.TryGetActiveController(reviewerSessionId, out _, out _)}");
-			var readiness = await _runtimeCoordinator.WaitForSessionReadyAsync(reviewerSessionId, cancellationToken);
+			var readiness = await _runtimeCoordinator.WaitForReviewerReadyAsync(reviewerSessionId, cancellationToken);
 			if (!readiness.IsReady)
 			{
 				TraceClassifierFacts(reviewerSessionId);

@@ -544,12 +544,13 @@ public sealed class SessionRuntimeCoordinator : IDisposable
 	public Task ObserveStartupScreenAsync(string sessionId, CancellationToken cancellationToken)
 	{
 		var facts = SessionFacts ?? throw new InvalidOperationException("Session facts are not configured.");
-		return ObserveStartupScreenAsync(sessionId, () => facts.ReadScreen(sessionId), cancellationToken);
+		return ObserveStartupScreenAsync(sessionId, () => facts.ReadScreen(sessionId), reviewerStartup: false, cancellationToken);
 	}
 
 	private Task<bool> ObserveStartupScreenAsync(
 		string sessionId,
 		Func<SessionScreenState?> readScreenState,
+		bool reviewerStartup,
 		CancellationToken cancellationToken)
 	{
 		if (!TryGetActiveController(sessionId, out var runtime, out var controller))
@@ -563,23 +564,40 @@ public sealed class SessionRuntimeCoordinator : IDisposable
 		{
 			runtime.TryFinishStartupTrust(controller);
 		}
-		if (!IsStartupTrustPrompt(screen))
+		if (screen is null || !IsStartupTrustPrompt(screen, reviewerStartup))
 		{
 			return Task.FromResult(false);
 		}
 
-		return runtime.RunInputExclusiveAsync(
-			() => controller.IsActive
-				&& runtime.KeyboardInputCount == keyboardInputCount
-				&& IsStartupTrustPrompt(readScreenState())
-				&& runtime.TryFinishStartupTrust(controller)
-					? controller.WriteInputAsync(runtime.EncodeEnter())
-					: Task.FromResult(false),
-			cancellationToken);
+		return runtime.RunInputExclusiveAsync(() =>
+		{
+			if (!controller.IsActive || runtime.KeyboardInputCount != keyboardInputCount
+				|| readScreenState() is not { InputRequested: true } current
+				|| current.StatusLine != screen.StatusLine)
+			{
+				return Task.FromResult(false);
+			}
+
+			if (current.StatusLine == AgentScreenProfileBase.ReviewerTrustSelectNextDescription)
+			{
+				// Claude defaults to exit. Move once and let the next settled screen confirm the selection.
+				return runtime.TryMoveStartupTrustOption(controller)
+					? controller.WriteInputAsync("\u001b[B")
+					: Task.FromResult(false);
+			}
+
+			return runtime.TryFinishStartupTrust(
+				controller,
+				requireUntouchedKeyboard: current.StatusLine == AgentScreenProfileBase.ReviewerTrustPromptDescription)
+				? controller.WriteInputAsync(runtime.EncodeEnter())
+				: Task.FromResult(false);
+		}, cancellationToken);
 	}
 
-	private static bool IsStartupTrustPrompt(SessionScreenState? state) =>
-		state is { InputRequested: true, StatusLine: AgentScreenProfileBase.TrustPromptDescription };
+	private static bool IsStartupTrustPrompt(SessionScreenState state, bool reviewerStartup) =>
+		state.InputRequested && (state.StatusLine == AgentScreenProfileBase.TrustPromptDescription
+			|| reviewerStartup && state.StatusLine is AgentScreenProfileBase.ReviewerTrustPromptDescription
+				or AgentScreenProfileBase.ReviewerTrustSelectNextDescription);
 
 	/// <summary>
 	/// Waits until a launched session can receive a prompt: its retained stable screen has a done
@@ -595,9 +613,16 @@ public sealed class SessionRuntimeCoordinator : IDisposable
 	/// a settled screen, is the fact that it can take a prompt; a composer seen only while the
 	/// screen is still repainting does not count.
 	/// </remarks>
-	public async Task<SessionReadiness> WaitForSessionReadyAsync(
+	public Task<SessionReadiness> WaitForSessionReadyAsync(
 		string sessionId,
 		Func<SessionScreenState?> readScreenState,
+		CancellationToken cancellationToken) =>
+		WaitForSessionReadyCoreAsync(sessionId, readScreenState, reviewerStartup: false, cancellationToken);
+
+	private async Task<SessionReadiness> WaitForSessionReadyCoreAsync(
+		string sessionId,
+		Func<SessionScreenState?> readScreenState,
+		bool reviewerStartup,
 		CancellationToken cancellationToken)
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
@@ -662,14 +687,15 @@ public sealed class SessionRuntimeCoordinator : IDisposable
 
 				if (state.InputRequested)
 				{
-					if (!IsStartupTrustPrompt(state)
+					if (!IsStartupTrustPrompt(state, reviewerStartup)
 						|| !TryGetActiveController(sessionId, out _, out _))
 					{
 						return NotReady();
 					}
 
-					trustAnswerSent |= await ObserveStartupScreenAsync(sessionId, readScreenState, cancellationToken)
+					var wroteInput = await ObserveStartupScreenAsync(sessionId, readScreenState, reviewerStartup, cancellationToken)
 						.ConfigureAwait(false);
+					trustAnswerSent |= wroteInput && state.StatusLine != AgentScreenProfileBase.ReviewerTrustSelectNextDescription;
 				}
 			}
 
@@ -1061,6 +1087,13 @@ public sealed class SessionRuntimeCoordinator : IDisposable
 	{
 		var facts = SessionFacts ?? throw new InvalidOperationException("Session facts are not configured.");
 		return WaitForSessionReadyAsync(sessionId, () => facts.ReadScreen(sessionId), cancellationToken);
+	}
+
+	/// <summary>Waits for a newly launched reviewer and handles its recognized folder-trust menu before any user input.</summary>
+	public Task<SessionReadiness> WaitForReviewerReadyAsync(string sessionId, CancellationToken cancellationToken)
+	{
+		var facts = SessionFacts ?? throw new InvalidOperationException("Session facts are not configured.");
+		return WaitForSessionReadyCoreAsync(sessionId, () => facts.ReadScreen(sessionId), reviewerStartup: true, cancellationToken);
 	}
 
 	/// <summary>

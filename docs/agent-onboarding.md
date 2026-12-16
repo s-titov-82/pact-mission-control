@@ -89,9 +89,9 @@ since the verb changes but its shape does not; Codex reports Done for
 `/clear`ed screen and lets such a session become ready. The same
 markers end the assistant message that each profile extracts, so a screen may
 carry unrelated text between the message and its closing marker. The classifier
-reports `InputRequested` with the pending question as its status line; folder
-trust uses the shared `AgentScreenProfileBase.TrustPromptDescription` constant
-across agents. It also reports `PromptIsEmpty`: `true` means delivery may treat
+reports `InputRequested` with the pending question as its status line.
+The folder-trust status identifies which startup action the menu allows.
+The classifier also reports `PromptIsEmpty`: `true` means delivery may treat
 the composer as empty, `false` means it contains reliably detected unsent text,
 and `null` means the screen cannot answer. Claude and Codex inspect Dim only
 inside a recognized current composer, excluding its boundaries and footer:
@@ -145,7 +145,10 @@ Manual actions start a stopped session and wait for readiness. MCP
 callers start one with `pact_start_session`. Pact checks stable startup screens
 on every launch, including manual starts. It sends at most one Enter per process
 when it recognizes the folder-trust dialog. For Codex's **Folder access** menu
-this requires the startup dialog with **Trust and continue** selected. A prompt
+this requires the startup dialog with **Trust and continue** selected. Claude
+folder trust is automatic only at reviewer startup. When **No, exit** is first
+and selected, Pact moves down once and waits for a stable screen showing
+**Yes, I trust this folder** selected before sending Enter. A prompt
 sender waits on one bounded budget covering first output, the settle delay, and
 trust handling. Right before prompt submission, Pact checks a fresh screen capture
 (`ITerminalWebViewHost.CaptureScreenAsync`) for a question. After Enter, Pact

@@ -30,7 +30,55 @@ public sealed partial class ClaudeScreenProfile : AgentScreenProfileBase
 	protected override string[] ResumeSessionMarkers => ["Ctrl-A to show all projects"];
 
 	/// <inheritdoc />
-	protected override string TrustRequestMarker => "❯ 1. Yes, I trust this folder";
+	protected override string TrustRequestMarker => "Yes, I trust this folder";
+
+	/// <inheritdoc />
+	private protected override string? DescribeTrustRequest(string screen)
+	{
+		if (!screen.Contains(TrustRequestMarker, StringComparison.Ordinal))
+		{
+			return null;
+		}
+		var menu = FolderTrustMenuRx().Match(screen);
+		if (!menu.Success)
+		{
+			// Older versions put the affirmative option first and number the choices.
+			var numbered = NumberedFolderTrustMenuRx().Match(screen);
+			if (!numbered.Success)
+			{
+				return null;
+			}
+			return IsMenuCursor(numbered.Groups["trust"].ValueSpan) && numbered.Groups["exit"].Length == 0
+				? ReviewerTrustPromptDescription : "Folder trust selection";
+		}
+		var trust = menu.Groups["trust"].ValueSpan;
+		var exit = menu.Groups["exit"].ValueSpan;
+		if (screen.AsSpan(0, menu.Index).Contains("Quick safety check:", StringComparison.Ordinal))
+		{
+			if (exit.IsEmpty && IsMenuCursor(trust))
+			{
+				return ReviewerTrustPromptDescription;
+			}
+			if (trust.IsEmpty && IsMenuCursor(exit))
+			{
+				return ReviewerTrustSelectNextDescription;
+			}
+		}
+		return "Folder trust selection";
+	}
+
+	[GeneratedRegex(
+		@"^[ \t]*(?<exit>\S*)[ \t]*No, exit[ \t]*\r?\n"
+		+ @"[ \t]*(?<trust>\S*)[ \t]*Yes, I trust this folder[ \t]*\r?\n"
+		+ @"\s*Enter to confirm · Esc to cancel\s*\z",
+		RegexOptions.Multiline)]
+	private static partial Regex FolderTrustMenuRx();
+
+	[GeneratedRegex(
+		@"^[ \t]*(?<trust>\S*)[ \t]*1\. Yes, I trust this folder[ \t]*\r?\n"
+		+ @"[ \t]*(?<exit>\S*)[ \t]*2\. No, exit[ \t]*(?:\r?\n\s*Enter to confirm[^\r\n]*)?\s*\z",
+		RegexOptions.Multiline)]
+	private static partial Regex NumberedFolderTrustMenuRx();
 
 	/// <inheritdoc />
 	protected override Regex InterruptedRegex => InterruptedRx();

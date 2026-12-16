@@ -404,8 +404,15 @@ trigger, and text already in the composer does not block it. Codex and Claude
 distinguish composer suggestions and drafts using captured Dim metadata and
 structural boundaries; text-only or incomplete observations remain unknown.
 On every launch, Pact watches stable startup screens for a recognized folder-trust
-dialog and answers it with at most one Enter per process. Review readiness waits
-within one bounded budget for first output, the settle delay, and trust handling.
+dialog and answers it with at most one Enter per process. Reviewer startup also
+handles Codex's agent-center version of the dialog. When Claude starts a reviewer
+with the exit option selected, Pact moves down once and waits for a stable screen
+showing the trust option selected before confirming. These reviewer-specific
+actions stop after keyboard input. Claude's folder-trust options are handled
+automatically only for a reviewer. Both agents recognize a selection cursor
+beside an option, including ASCII arrows, chevrons and right-pointing triangles.
+An ambiguous selection requires user input. Review readiness waits within one bounded
+budget for first output, the settle delay, and trust handling.
 Readiness requires a stable screen with the
 classifier verdict `Done` or an empty composer recognized on that settled screen
 (a fresh agent shows no completion marker; a repainting frame does not count),

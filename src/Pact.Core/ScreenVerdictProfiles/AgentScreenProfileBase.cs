@@ -43,6 +43,18 @@ namespace Pact.Core.ScreenVerdictProfiles
 		/// </summary>
 		protected abstract string TrustRequestMarker { get; }
 
+		/// <summary>Recognizes a right-pointing selection cursor in the prefix of a known menu option.</summary>
+		private protected static bool IsMenuCursor(ReadOnlySpan<char> prefix)
+		{
+			// Terminals may preserve the Unicode text/emoji presentation selector.
+			if (prefix.Length == 2 && prefix[1] is '\uFE0E' or '\uFE0F')
+			{
+				prefix = prefix[..1];
+			}
+			return prefix is "->" or "=>" || prefix.Length == 1
+				&& ">›»❯❱→⇒➔➜➝➞➢➤➡⟶▸▹▶▷►▻".Contains(prefix[0], StringComparison.Ordinal);
+		}
+
 		/// <summary>Describes a folder-trust menu on a screen without a current composer.</summary>
 		private protected virtual string? DescribeTrustRequest(string screen) =>
 			!string.IsNullOrWhiteSpace(TrustRequestMarker) && screen.Contains(TrustRequestMarker, StringComparison.Ordinal)
@@ -94,6 +106,12 @@ namespace Pact.Core.ScreenVerdictProfiles
 		/// Callers key off this constant instead of per-agent wording.
 		/// </summary>
 		public const string TrustPromptDescription = "Folder trust request";
+
+		/// <summary>A folder-trust menu with the affirmative option selected, handled during reviewer startup.</summary>
+		public const string ReviewerTrustPromptDescription = "Reviewer folder trust request";
+
+		/// <summary>A reviewer folder-trust menu that requires moving down to the affirmative option.</summary>
+		public const string ReviewerTrustSelectNextDescription = "Reviewer folder trust request (trust option below)";
 
 		/// <inheritdoc />
 		public bool ReadsComposer => true;

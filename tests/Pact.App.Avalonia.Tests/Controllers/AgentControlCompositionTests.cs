@@ -619,6 +619,7 @@ public sealed class AgentControlCompositionTests
 		var eventTasks = fixture.Controller.GetEventTasks();
 
 		fixture.Host.RaiseScreenSnapshotReceived(sessionId, "• Approve this command?\n›", stable: true);
+		fixture.Host.RaiseScreenSnapshotReceived(sessionId, CodexReviewerTrustMenu, stable: true);
 		fixture.Host.RaiseScreenSnapshotReceived(sessionId, CodexTrustMenu, stable: false);
 		await eventTasks.WaitForIdleAsync();
 		backend.Inputs.ShouldBeEmpty();
@@ -647,6 +648,56 @@ public sealed class AgentControlCompositionTests
 
 		  enter continue · esc quit
 		""";
+
+	private const string CodexReviewerTrustMenu = """
+		  Folder access
+		  D:\work\project
+
+		  Trust this folder? Codex can read, edit, and run files
+		  here, subject to your permission settings.
+
+		› 1. Trust and continue
+		  2. Back to Agent Command Center
+
+		  enter continue · esc back
+		""";
+
+	private const string ClaudeReviewerTrustMenu = """
+		 Accessing workspace:
+		 D:\Profiles\example
+
+		 Quick safety check: Is this a project you created or one you trust?
+		 Claude Code'll be able to read, edit, and execute files here. This is your home folder, so Yes lasts for this session only.
+
+		 Security guide
+
+		 > No, exit
+		   Yes, I trust this folder
+
+		 Enter to confirm · Esc to cancel
+		""";
+
+	private static string ClaudeTrustSelected => ClaudeReviewerTrustMenu
+		.Replace("> No, exit", "  No, exit", StringComparison.Ordinal)
+		.Replace("  Yes, I trust this folder", "> Yes, I trust this folder", StringComparison.Ordinal);
+
+	[Test]
+	public async Task Manual_Claude_root_session_leaves_the_home_folder_trust_choice_to_the_user()
+	{
+		await using CompositionFixture fixture = new(twoProjects: false);
+		await fixture.InitializeAsync();
+		await fixture.Controller.AddRootSessionAsync(new(
+			"claude-root", AgentKind.Claude, "Claude Root", "claude", ResumeCommandTemplate: null, DefaultShell: "pwsh"));
+		var sessionId = fixture.ViewModel.SelectedSession!.Record.Id;
+		var backend = fixture.Backends[^1];
+
+		foreach (var menu in new[] { ClaudeReviewerTrustMenu, ClaudeTrustSelected })
+		{
+			fixture.Host.RaiseScreenSnapshotReceived(sessionId, menu, stable: true);
+			await fixture.Controller.GetEventTasks().WaitForIdleAsync();
+			backend.Inputs.ShouldBeEmpty();
+		}
+	}
 
 	[Test]
 	public async Task Claude_root_session_receives_inline_instruction_without_changing_profile_command()
@@ -1068,15 +1119,27 @@ public sealed class AgentControlCompositionTests
 			await backend.FirstOutputProcessed.Task.WaitAsync(TimeSpan.FromSeconds(5));
 			if (showStartupTrust)
 			{
-				Host.RaiseScreenSnapshotReceived(
-					reviewer.Record.Id,
-					reviewer.Record.Kind == AgentKind.Codex
-						? CodexTrustMenu
-						: "❯ 1. Yes, I trust this folder\n  2. No, exit",
-					stable: true);
+				var isClaude = reviewer.Record.Kind == AgentKind.Claude;
+				var menu = isClaude ? ClaudeReviewerTrustMenu : CodexReviewerTrustMenu;
+				Host.RaiseScreenSnapshotReceived(reviewer.Record.Id, menu, stable: true);
 				await backend.InputWriteStarted.Task.WaitAsync(timeout.Token);
+				if (isClaude)
+				{
+					backend.Inputs.ShouldBe(["\u001b[B"]);
+					TaskCompletionSource confirmed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+					backend.InputWritten = input =>
+					{
+						if (input == "\r")
+						{
+							confirmed.TrySetResult();
+						}
+					};
+					Host.RaiseScreenSnapshotReceived(reviewer.Record.Id, ClaudeTrustSelected, stable: true);
+					await confirmed.Task.WaitAsync(timeout.Token);
+					backend.InputWritten = null;
+				}
 				await Controller.GetEventTasks().WaitForIdleAsync().WaitAsync(timeout.Token);
-				backend.Inputs.ShouldBe(["\r"]);
+				backend.Inputs.ShouldBe(isClaude ? ["\u001b[B", "\r"] : ["\r"]);
 			}
 			Host.RaiseScreenSnapshotReceived(
 				reviewer.Record.Id,

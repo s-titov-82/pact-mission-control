@@ -38,21 +38,27 @@ public sealed partial class CodexScreenProfile : AgentScreenProfileBase
 			return base.DescribeTrustRequest(screen) is null ? null : "Folder access selection";
 		}
 
-		// Codex also shows this menu when changing folders. Enter is safe for the
-		// startup readiness flow only on its Quit variant with the affirmative option selected.
-		var startup = menu.Groups["trust"].Success && !menu.Groups["cancelSelected"].Success
-			&& menu.Groups["cancel"].Value == "Quit"
-			&& menu.Groups["footer"].Value.EndsWith("· esc quit", StringComparison.Ordinal)
-			&& screen.AsSpan(0, menu.Index).TrimEnd().Contains(
-				"Trust this folder? Codex can read, edit, and run files here,", StringComparison.Ordinal);
-		return startup
-			? TrustPromptDescription
-			: "Folder access selection";
+		var header = screen.AsSpan(0, menu.Index);
+		if (!IsMenuCursor(menu.Groups["trust"].ValueSpan) || menu.Groups["cancelSelected"].Length != 0
+			|| !header.Contains("Trust this folder?", StringComparison.Ordinal))
+		{
+			return "Folder access selection";
+		}
+
+		var footer = menu.Groups["footer"].Value;
+		return menu.Groups["cancel"].Value switch
+		{
+			"Quit" when footer.EndsWith("· esc quit", StringComparison.Ordinal) => TrustPromptDescription,
+			// Codex reuses this menu when opening a folder from the agent center.
+			"Back to Agent Command Center" when footer.EndsWith("· esc back", StringComparison.Ordinal)
+				&& header.Contains("Folder access", StringComparison.Ordinal) => ReviewerTrustPromptDescription,
+			_ => "Folder access selection"
+		};
 	}
 
 	[GeneratedRegex(
-		@"^[ \t]*(?<trust>›)?[ \t]*1\. Trust and continue[ \t]*\r?\n"
-		+ @"[ \t]*(?<cancelSelected>›)?[ \t]*2\. (?<cancel>[^\r\n]*?)[ \t]*\r?\n"
+		@"^[ \t]*(?<trust>\S*)[ \t]*1\. Trust and continue[ \t]*\r?\n"
+		+ @"[ \t]*(?<cancelSelected>\S*)[ \t]*2\. (?<cancel>[^\r\n]*?)[ \t]*\r?\n"
 		+ @"\s*(?<footer>enter continue[^\r\n]*?)[ \t]*\s*\z",
 		RegexOptions.Multiline)]
 	private static partial Regex FolderAccessMenuRx();

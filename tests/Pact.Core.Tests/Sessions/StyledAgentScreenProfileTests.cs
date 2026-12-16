@@ -166,24 +166,64 @@ public sealed class StyledAgentScreenProfileTests
 		verdict.PromptIsEmpty.ShouldBe(true);
 	}
 
+	[TestCase("> No, exit", "  Yes, I trust this folder", AgentScreenProfileBase.ReviewerTrustSelectNextDescription)]
+	[TestCase("  No, exit", "> Yes, I trust this folder", AgentScreenProfileBase.ReviewerTrustPromptDescription)]
+	[TestCase("❯ No, exit", "  Yes, I trust this folder", AgentScreenProfileBase.ReviewerTrustSelectNextDescription)]
+	[TestCase("  No, exit", "❯ Yes, I trust this folder", AgentScreenProfileBase.ReviewerTrustPromptDescription)]
+	[TestCase("▸ No, exit", "  Yes, I trust this folder", AgentScreenProfileBase.ReviewerTrustSelectNextDescription)]
+	[TestCase("  No, exit", "→ Yes, I trust this folder", AgentScreenProfileBase.ReviewerTrustPromptDescription)]
+	[TestCase("  No, exit", "▶️ Yes, I trust this folder", AgentScreenProfileBase.ReviewerTrustPromptDescription)]
+	[TestCase("  No, exit", "✓ Yes, I trust this folder", "Folder trust selection")]
+	[TestCase("✓ No, exit", "› Yes, I trust this folder", "Folder trust selection")]
+	[TestCase("  No, exit", "  Yes, I trust this folder", "Folder trust selection")]
+	[TestCase("> No, exit", "> Yes, I trust this folder", "Folder trust selection")]
+	public void Claude_home_folder_trust_menu_reports_the_selected_option(string exit, string trust, string description)
+	{
+		var screen = TerminalScreenSnapshot.FromRows([
+			new(Rule, false, []), new(" Accessing workspace:", false, []), new(@" D:\Profiles\example", false, []),
+			new(" Quick safety check: Is this a project you created or one you trust?", false, []),
+			new(" This is your home folder, so Yes lasts for this session only.", false, []),
+			new(" Security guide", false, []), new(exit, false, []), new(trust, false, []),
+			new(" Enter to confirm · Esc to cancel", false, [])], 120, true);
+
+		var verdict = ClaudeScreenProfile.Instance.Classify(screen);
+
+		verdict.State.ShouldBe(TerminalScreenVerdictState.InputRequested);
+		verdict.Description.ShouldBe(description);
+	}
+
+	[TestCase("❯")]
+	[TestCase("›")]
+	[TestCase("➤")]
+	public void Claude_numbered_trust_confirmation_is_reviewer_only(string cursor)
+	{
+		var verdict = ClaudeScreenProfile.Instance.Classify($"{cursor} 1. Yes, I trust this folder\n  2. No, exit\n\n Enter to confirm · Esc to cancel");
+		verdict.State.ShouldBe(TerminalScreenVerdictState.InputRequested);
+		verdict.Description.ShouldBe(AgentScreenProfileBase.ReviewerTrustPromptDescription);
+	}
+
 	[TestCase(true, "Quit", "enter continue and create sandbox · esc quit", AgentScreenProfileBase.TrustPromptDescription)]
 	[TestCase(true, "Quit", "enter continue · esc quit", AgentScreenProfileBase.TrustPromptDescription)]
 	[TestCase(false, "Quit", "enter continue · esc quit", "Folder access selection")]
 	[TestCase(true, "Keep current directory", "enter continue · esc cancel", "Folder access selection")]
-	[TestCase(true, "Back to Agent Command Center", "enter continue · esc back", "Folder access selection")]
+	[TestCase(true, "Back to Agent Command Center", "enter continue · esc back", AgentScreenProfileBase.ReviewerTrustPromptDescription)]
 	[TestCase(false, "Back to Agent Command Center", "enter continue · esc back", "Folder access selection")]
-	public void Current_Codex_folder_access_menu_allows_Enter_only_on_selected_startup_trust(
-		bool trustSelected, string cancelLabel, string footer, string expectedDescription)
+	[TestCase(true, "Quit", "enter continue · esc quit", AgentScreenProfileBase.TrustPromptDescription, "▶")]
+	[TestCase(false, "Quit", "enter continue · esc quit", "Folder access selection", "➜")]
+	[TestCase(true, "Quit", "enter continue · esc quit", "Folder access selection", "✓")]
+	public void Current_Codex_folder_access_menu_distinguishes_startup_trust_from_other_choices(
+		bool trustSelected, string cancelLabel, string footer, string expectedDescription, string cursor = "›")
 	{
 		var screen = TerminalScreenSnapshot.FromRows([
+			new("  Folder access", false, []),
 			new("  Note: You’re in a subdirectory of a Git project. Trusting will apply to the repository root:", false, []),
 			new("  D:\\work\\project", false, []),
 			new("", false, []),
-			new("  Trust this folder? Codex can read, edit, and run files here,", false, []),
-			new("  subject to your permission settings.", false, []),
+			new("  Trust this folder? Codex can read, edit, and run files", false, []),
+			new("  here, subject to your permission settings.", false, []),
 			new("", false, []),
-			new($"  {(trustSelected ? '›' : ' ')} 1. Trust and continue", false, []),
-			new($"  {(trustSelected ? ' ' : '›')} 2. {cancelLabel}", false, []),
+			new($"  {(trustSelected ? cursor : " ")} 1. Trust and continue", false, []),
+			new($"  {(trustSelected ? " " : cursor)} 2. {cancelLabel}", false, []),
 			new("", false, []),
 			new($"  {footer}", false, [])], 80, true);
 

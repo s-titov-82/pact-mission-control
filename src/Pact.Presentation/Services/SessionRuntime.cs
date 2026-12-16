@@ -23,6 +23,8 @@ public sealed class SessionRuntime(string sessionId)
 	private long _keyboardInputCount;
 	private TerminalController? _controller;
 	private bool _startupTrustFinished;
+	private bool _startupTrustOptionMoved;
+	private long _startupKeyboardInputCount;
 	private EventHandler<string>? _outputHandler;
 	private EventHandler? _exitedHandler;
 	private Func<string, Task>? _inputWritingHandler;
@@ -52,6 +54,8 @@ public sealed class SessionRuntime(string sessionId)
 			DetachHandlers();
 			_controller = controller;
 			_startupTrustFinished = false;
+			_startupTrustOptionMoved = false;
+			_startupKeyboardInputCount = KeyboardInputCount;
 			_outputHandler = outputHandler;
 			_exitedHandler = exitedHandler;
 			_inputWritingHandler = inputWritingHandler;
@@ -63,16 +67,32 @@ public sealed class SessionRuntime(string sessionId)
 	}
 
 	// Shared by the screen observer and readiness wait for the same process.
-	internal bool TryFinishStartupTrust(TerminalController controller)
+	internal bool TryFinishStartupTrust(TerminalController controller, bool requireUntouchedKeyboard = false)
 	{
 		lock (_gate)
 		{
-			if (!ReferenceEquals(_controller, controller) || _startupTrustFinished)
+			if (!ReferenceEquals(_controller, controller) || _startupTrustFinished
+				|| requireUntouchedKeyboard && KeyboardInputCount != _startupKeyboardInputCount)
 			{
 				return false;
 			}
 
 			_startupTrustFinished = true;
+			return true;
+		}
+	}
+
+	internal bool TryMoveStartupTrustOption(TerminalController controller)
+	{
+		lock (_gate)
+		{
+			if (!ReferenceEquals(_controller, controller) || _startupTrustFinished
+				|| _startupTrustOptionMoved || KeyboardInputCount != _startupKeyboardInputCount)
+			{
+				return false;
+			}
+
+			_startupTrustOptionMoved = true;
 			return true;
 		}
 	}
