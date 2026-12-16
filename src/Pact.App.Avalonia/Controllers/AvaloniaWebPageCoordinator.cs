@@ -504,7 +504,7 @@ internal sealed class AvaloniaWebPageCoordinator : IDisposable
 		{
 			if (string.Equals(args.WebPageId, page.Record.Id, StringComparison.Ordinal))
 			{
-				page.SetMonitorStatus(args.Status);
+				page.SetMonitorStatus(args.Status, args.HasUnread);
 			}
 		}
 		void OnMonitorDiagnosticChanged(object? _, WebMonitorDiagnosticEventArgs args)

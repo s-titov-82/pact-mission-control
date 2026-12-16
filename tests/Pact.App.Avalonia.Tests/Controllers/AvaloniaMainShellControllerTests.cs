@@ -2209,6 +2209,45 @@ public sealed class AvaloniaMainShellControllerTests
 	}
 
 	[Test]
+	public async Task Opening_an_active_web_page_clears_its_unread_attention()
+	{
+		ManualTimeProvider time = new(new DateTimeOffset(2026, 7, 24, 12, 0, 0, TimeSpan.Zero));
+		await using ControllerFixture fixture = new(activeItemId: "web-1", withSessions: false, timeProvider: time);
+		var token = TestContext.CurrentContext.CancellationToken;
+		var rule = MonitorRule();
+		await SaveMonitorRulesAsync(fixture, rule);
+		await fixture.SnapshotStore.SaveAsync(
+			Snapshot("web-1", unread: true, activity: true, ruleFingerprint: WebMonitorRuleCompiler.Compile(rule).Fingerprint),
+			token);
+		fixture.Controller.WebPageHostFactory = new FakeWebPageHostFactory
+		{
+			ConfigureHost = host =>
+			{
+				host.RaiseNavigationEventsOnNavigate = true;
+				host.EvaluationResults.Enqueue(Task.FromResult(
+					Evaluation("https://example.test", activity: true, revision: "1")));
+			}
+		};
+		var settleTimer = time.WaitForTimerCreatedAsync(TimeSpan.FromMilliseconds(500));
+		await fixture.Controller.InitializeAsync(new Uri("file:///terminal.html"), token);
+		var page = fixture.ViewModel.WebPages.Single();
+		await settleTimer.WaitAsync(token);
+		time.Advance(TimeSpan.FromMilliseconds(500));
+		await WaitForMonitorStatusAsync(page, WebMonitorStatus.Activity);
+		await fixture.Controller.OpenDashboardAsync(token);
+		fixture.Controller.SetWebMonitorWindowFacts(visible: true, active: true);
+		var feed = fixture.ViewModel.Attention;
+		feed.Items.ShouldContain(item => item.Target == page);
+
+		await fixture.Controller.SelectWebPageAsync(page, token);
+
+		page.MonitorStatus.ShouldBe(WebMonitorStatus.Activity);
+		feed.Items.ShouldNotContain(item => item.Target == page);
+		await fixture.MonitorCoordinator.UnregisterAsync(page.Record.Id, deleteSnapshot: false, token);
+		(await fixture.SnapshotStore.LoadAsync(page.Record.Id, token)).ShouldNotBeNull().Unread.ShouldBeFalse();
+	}
+
+	[Test]
 	public async Task CoordinatorStatusAndDiagnosticCallbacksTargetOnlyTheirOwningPage()
 	{
 		ManualTimeProvider time = new(

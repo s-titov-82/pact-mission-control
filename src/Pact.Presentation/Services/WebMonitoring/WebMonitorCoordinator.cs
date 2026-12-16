@@ -14,9 +14,15 @@ public sealed class WebMonitorStatusChangedEventArgs : EventArgs
 	/// Creates a status notification scoped to a saved web-page identifier.
 	/// </summary>
 	public WebMonitorStatusChangedEventArgs(string webPageId, WebMonitorStatus status)
+		: this(webPageId, status, status == WebMonitorStatus.Unread)
+	{
+	}
+
+	internal WebMonitorStatusChangedEventArgs(string webPageId, WebMonitorStatus status, bool hasUnread)
 	{
 		WebPageId = webPageId;
 		Status = status;
+		HasUnread = hasUnread;
 	}
 
 	/// <summary>Gets the saved web-page identifier that owns the projection.</summary>
@@ -24,6 +30,9 @@ public sealed class WebMonitorStatusChangedEventArgs : EventArgs
 
 	/// <summary>Gets the single activity, unread, paused, or empty projection.</summary>
 	public WebMonitorStatus Status { get; }
+
+	/// <summary>Gets whether an unread event remains, independently of current activity.</summary>
+	public bool HasUnread { get; }
 }
 
 /// <summary>
@@ -1120,6 +1129,7 @@ public sealed class WebMonitorCoordinator : IAsyncDisposable
 		}
 
 		WebMonitorTransition transition;
+		Task? save = null;
 		lock (registration.SyncRoot)
 		{
 			if (!IsEvaluationCurrentLocked(registration, evaluationGeneration))
@@ -1145,12 +1155,16 @@ public sealed class WebMonitorCoordinator : IAsyncDisposable
 				+ NextObservationDelayLocked(
 					registration,
 					TimeSpan.FromSeconds(currentRule.Source.PollIntervalSeconds));
+
+			if (transition.SnapshotChanged && transition.Snapshot is not null)
+			{
+				save = QueueSnapshotSave(registration, transition.Snapshot);
+			}
 		}
 
-		if (transition.SnapshotChanged && transition.Snapshot is not null)
+		if (save is not null)
 		{
-			await QueueSnapshotSave(registration, transition.Snapshot)
-				.ConfigureAwait(false);
+			await save.ConfigureAwait(false);
 		}
 
 		PublishStatus(registration, transition.Status);
@@ -1763,11 +1777,14 @@ public sealed class WebMonitorCoordinator : IAsyncDisposable
 		bool force = false)
 	{
 		var changed = false;
+		bool hasUnread;
 		lock (registration.SyncRoot)
 		{
-			if (force || registration.LastPublishedStatus != status)
+			// A view acknowledgement can arrive while an observation is saving its snapshot.
+			hasUnread = registration.Snapshot?.Unread == true;
+			if (force || registration.LastPublishedState != (status, hasUnread))
 			{
-				registration.LastPublishedStatus = status;
+				registration.LastPublishedState = (status, hasUnread);
 				changed = true;
 			}
 		}
@@ -1779,8 +1796,19 @@ public sealed class WebMonitorCoordinator : IAsyncDisposable
 		}
 
 		WebMonitorStatusChangedEventArgs args =
-			new(registration.WebPageId, status);
-		DispatchSafely(() => StatusChanged?.Invoke(this, args));
+			new(registration.WebPageId, status, hasUnread);
+		DispatchSafely(() =>
+		{
+			lock (registration.SyncRoot)
+			{
+				if (registration.LastPublishedState != (status, hasUnread))
+				{
+					return;
+				}
+			}
+
+			StatusChanged?.Invoke(this, args);
+		});
 	}
 
 	private void PublishLiveDiagnostics(Registration registration)
@@ -1804,7 +1832,7 @@ public sealed class WebMonitorCoordinator : IAsyncDisposable
 				registration.ConfirmedUrl?.AbsoluteUri,
 				rule?.Source.Id,
 				rule?.Source.Title,
-				registration.LastPublishedStatus ?? WebMonitorStatus.None,
+				registration.LastPublishedState?.Status ?? WebMonitorStatus.None,
 				snapshot?.Activity,
 				snapshot?.Revision,
 				snapshot?.Unread == true,
@@ -1914,7 +1942,7 @@ public sealed class WebMonitorCoordinator : IAsyncDisposable
 		public Uri? SavedResumeUrlIdentity { get; set; }
 		public Uri? PendingCandidate { get; set; }
 		public DateTimeOffset NextAttemptAt { get; set; }
-		public WebMonitorStatus? LastPublishedStatus { get; set; }
+		public (WebMonitorStatus Status, bool HasUnread)? LastPublishedState { get; set; }
 		public bool HasConfirmedStableUrl { get; set; }
 		public bool Navigating { get; set; }
 		public bool AwaitingPostNavigationConfirmation { get; set; }

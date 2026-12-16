@@ -210,15 +210,18 @@ public sealed class WebPageViewModel : INotifyPropertyChanged
 	/// </summary>
 	public void SetMonitorStatus(WebMonitorStatus status)
 	{
-		var active = status == WebMonitorStatus.Activity;
 		var unread = status switch
 		{
 			WebMonitorStatus.Activity => HasMonitorUnread,
 			WebMonitorStatus.Unread => true,
 			_ => false
 		};
-		SetMonitorState(active, unread);
+		SetMonitorStatus(status, unread);
 	}
+
+	/// <summary>Applies activity and unread together, even when activity masks the unread glyph.</summary>
+	public void SetMonitorStatus(WebMonitorStatus status, bool hasUnread) =>
+		SetMonitorState(status == WebMonitorStatus.Activity, hasUnread);
 
 	/// <summary>
 	/// Restores page-owned unread state before a browser host or state-engine registration exists.
