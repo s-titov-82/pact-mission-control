@@ -5,6 +5,39 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-16
+
+### Added
+
+- Choose **Transfer to another agent…** in the actions panel to continue a
+  conversation in another Codex or Claude profile, including transfers between
+  the two CLIs. The new tab opens in the same folder with a copy of the
+  conversation, embedded images and **Agent files** links. Both tabs can
+  continue independently. Tool calls, approval decisions and active reviews
+  stay with the original session.
+- From any **Agent files** preview, including text and Markdown, show the file
+  in File Explorer, copy its full path or open it in the default Windows app.
+
+### Changed
+
+- Click the tab on the right edge to open the unpinned actions panel. Moving
+  the pointer over the tab keeps the panel closed.
+- Claude handles folder trust automatically only when Pact starts a reviewer.
+  In a regular session you choose whether to trust the folder.
+
+### Fixed
+
+- Pact recognizes completed Codex turns when a long final answer follows the
+  **Worked for** line. Reviewer startup recognizes more selection arrows and
+  handles Claude's **No, exit** default and Codex's Agent Command Center menu.
+- **Force close** stays responsive while Pact saves session state on shutdown.
+- Opening an active monitored web tab clears its unread indicator even while
+  monitoring continues.
+- Windows reminders for the same session replace each other. Pact clears stale
+  reminders and lets the current sound finish when another notification arrives.
+- Editing a terminal profile ID keeps the advanced settings expanded.
+- The **Agent files** scrollbar leaves the remove buttons accessible.
+
 ## [0.2.1] - 2026-11-25
 
 ### Added
