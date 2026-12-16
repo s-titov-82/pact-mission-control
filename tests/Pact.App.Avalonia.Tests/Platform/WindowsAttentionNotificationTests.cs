@@ -7,6 +7,9 @@ using Pact.Core.Sessions;
 using Pact.Presentation.Services;
 using Pact.Presentation.Services.Reviews;
 using Pact.Presentation.ViewModels;
+using CommunityToolkit.WinUI.Notifications;
+using Windows.Data.Xml.Dom;
+using Windows.UI.Notifications;
 
 namespace Pact.App.Avalonia.Tests.Platform;
 
@@ -127,6 +130,80 @@ public sealed class WindowsAttentionNotificationTests
 		shown[session][1].Closed.ShouldBeFalse();
 	}
 
+	[Test, Explicit("Uses the Windows notification service and this test host's app identity.")]
+	[Category("NativeIntegration")]
+	public void Windows_replaces_a_sessions_reminder_and_discards_only_orphans_in_the_current_profile()
+	{
+		var group = Guid.NewGuid().ToString("N")[..16];
+		var otherGroup = Guid.NewGuid().ToString("N")[..16];
+		var history = ToastNotificationManagerCompat.History;
+		var notifier = ToastNotificationManagerCompat.CreateToastNotifier();
+		var now = DateTimeOffset.UtcNow;
+		var record = new SessionRecord("first", AgentKind.Codex, "Agent", @"C:\repo", "codex", null,
+			SessionStatus.Running, now, now);
+		AttentionItem first = new(new SessionViewModel(record), null, false, "ROOT", "Agent",
+			TerminalTabIndicator.Unread, "Unread");
+		var firstTag = WindowsAttentionNotification.GetTargetTag(first);
+		var secondTag = WindowsAttentionNotification.GetTargetTag(first with
+		{
+			Target = new SessionViewModel(record with { Id = "second" })
+		});
+		var legacyId = Guid.NewGuid();
+		var legacyTag = legacyId.ToString("N")[..16];
+		var currentId = Guid.NewGuid();
+		using EventWaitHandle current = new(false, EventResetMode.AutoReset, WindowsNotificationActivation.EventName(currentId));
+
+		try
+		{
+			Show(Guid.NewGuid(), firstTag, group);
+			Assert.That(() => LaunchArguments(firstTag, group).Length, Is.EqualTo(1).After(3000, 50));
+			var replacement = first with { Title = "Renamed", Indicator = TerminalTabIndicator.InputRequested };
+			var replacementId = Guid.NewGuid();
+			Show(replacementId, WindowsAttentionNotification.GetTargetTag(replacement), group);
+			Show(currentId, secondTag, group);
+			Show(legacyId, legacyTag, group);
+			Show(Guid.NewGuid(), firstTag, otherGroup);
+			Assert.That(() => history.GetHistory().Count(toast => toast.Group == group), Is.EqualTo(3).After(3000, 50));
+			LaunchArguments(firstTag, group).ShouldBe([replacementId.ToString("N")]);
+
+			WindowsAttentionNotification.RemoveOrphans(group);
+
+			Assert.That(() => history.GetHistory().Where(toast => toast.Group == group).Select(toast => toast.Tag).ToArray(),
+				Is.EqualTo(new[] { secondTag }).After(3000, 50));
+			LaunchArguments(secondTag, group).ShouldBe([currentId.ToString("N")]);
+			LaunchArguments(firstTag, otherGroup).Length.ShouldBe(1);
+
+			current.Dispose();
+			WindowsAttentionNotification.RemoveOrphans(group);
+			Assert.That(() => LaunchArguments(secondTag, group), Is.Empty.After(3000, 50));
+		}
+		finally
+		{
+			history.RemoveGroup(group);
+			history.RemoveGroup(otherGroup);
+		}
+
+		void Show(Guid id, string tag, string toastGroup)
+		{
+			var document = new XmlDocument();
+			document.LoadXml(WindowsAttentionNotification.BuildContent(id, "Pact notification test", "Unread",
+				new AppearancePreferences(AppearanceMode.System) { NotificationSoundMode = NotificationSoundMode.Silent }).ToString());
+			notifier.Show(new ToastNotification(document)
+			{
+				Tag = tag,
+				Group = toastGroup,
+				SuppressPopup = true,
+				ExpirationTime = DateTimeOffset.Now.AddMinutes(1)
+			});
+		}
+
+		string[] LaunchArguments(string tag, string toastGroup)
+		{
+			return history.GetHistory().Where(toast => toast.Tag == tag && toast.Group == toastGroup)
+				.Select(toast => toast.Content.DocumentElement.GetAttribute("launch")).ToArray();
+		}
+	}
+
 	[TestCase(NotificationBannerMode.WindowsDefault, NotificationSoundMode.Silent)]
 	[TestCase(NotificationBannerMode.UntilDismissed, NotificationSoundMode.Windows)]
 	[TestCase(NotificationBannerMode.CustomTimeout, NotificationSoundMode.Icq)]
@@ -168,6 +245,34 @@ public sealed class WindowsAttentionNotificationTests
 		System.Text.Encoding.ASCII.GetString(icq, 8, 4).ShouldBe("WAVE");
 		System.Text.Encoding.ASCII.GetString(station, 8, 4).ShouldBe("WAVE");
 		station.SequenceEqual(icq).ShouldBeFalse();
+	}
+
+	[Test]
+	public async Task A_second_notification_leaves_the_current_sound_playing()
+	{
+		TaskCompletionSource finishStation = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		List<string> started = [];
+		NotificationSoundPlayer player = new(path =>
+		{
+			started.Add(path);
+			return path == "Station.wav" ? finishStation.Task : Task.CompletedTask;
+		});
+
+		var station = player.PlayAsync("Station.wav");
+		try
+		{
+			player.PlayAsync("Icq.wav").IsCompletedSuccessfully.ShouldBeTrue();
+			started.ShouldBe(["Station.wav"]);
+			station.IsCompleted.ShouldBeFalse();
+		}
+		finally
+		{
+			finishStation.SetResult();
+			await station;
+		}
+
+		await player.PlayAsync("Icq.wav");
+		started.ShouldBe(["Station.wav", "Icq.wav"]);
 	}
 
 	[Test]

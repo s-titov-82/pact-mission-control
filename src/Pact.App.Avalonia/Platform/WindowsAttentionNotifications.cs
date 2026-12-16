@@ -1,7 +1,10 @@
 using System.Xml.Linq;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
 using Avalonia.Threading;
 using CommunityToolkit.WinUI.Notifications;
+using Pact.Presentation.ViewModels;
 using Windows.Data.Xml.Dom;
 using Windows.UI.Notifications;
 
@@ -10,6 +13,12 @@ namespace Pact.App.Avalonia.Platform;
 /// <summary>Owns one live Windows reminder and its route back to the originating Pact process.</summary>
 internal sealed partial class WindowsAttentionNotification : IAttentionReminder
 {
+	private static readonly NotificationSoundPlayer SoundPlayer = new(path => Task.Run(() =>
+	{
+		const uint fileInSystemMixer = 0x00000002 | 0x00020000 | 0x00200000;
+		_ = PlaySoundW(path, IntPtr.Zero, fileInSystemMixer);
+	}));
+
 	private readonly Guid _id = Guid.NewGuid();
 	private readonly ToastNotifierCompat _notifier;
 	private readonly ToastNotification _toast;
@@ -20,13 +29,13 @@ internal sealed partial class WindowsAttentionNotification : IAttentionReminder
 	private bool _disposed;
 
 	internal WindowsAttentionNotification(string group, string title, string description,
-		AppearancePreferences preferences, Action open, Action<Exception> reportFailure)
+		AppearancePreferences preferences, Action open, Action<Exception> reportFailure, string? tag = null)
 	{
 		WindowsNotificationActivation.Register();
 		_notifier = ToastNotificationManagerCompat.CreateToastNotifier();
 		var document = new XmlDocument();
 		document.LoadXml(BuildContent(_id, title, description, preferences).ToString());
-		_toast = new ToastNotification(document) { Tag = _id.ToString("N")[..16], Group = group };
+		_toast = new ToastNotification(document) { Tag = tag ?? _id.ToString("N")[..16], Group = group };
 		_clicked = new EventWaitHandle(false, EventResetMode.AutoReset, WindowsNotificationActivation.EventName(_id));
 		_wait = ThreadPool.RegisterWaitForSingleObject(_clicked, (_, _) => Dispatcher.UIThread.Post(() =>
 		{
@@ -43,7 +52,7 @@ internal sealed partial class WindowsAttentionNotification : IAttentionReminder
 			_notifier.Show(_toast);
 			if (_notifier.Setting == NotificationSetting.Enabled)
 			{
-				PlayCustomSound(preferences.NotificationSoundMode);
+				_ = PlayCustomSoundAsync(preferences.NotificationSoundMode, reportFailure);
 			}
 			else
 			{
@@ -69,11 +78,47 @@ internal sealed partial class WindowsAttentionNotification : IAttentionReminder
 		}
 		catch
 		{
-			_toast.Dismissed -= OnBannerClosed;
-			_toast.Failed -= OnBannerClosed;
-			_wait.Unregister(null);
-			_clicked.Dispose();
+			try
+			{
+				Dispose();
+			}
+			catch (Exception ex)
+			{
+				reportFailure(ex);
+			}
 			throw;
+		}
+	}
+
+	internal static string GetTargetTag(AttentionItem item)
+	{
+		var target = item.Target switch
+		{
+			SessionViewModel session => $"terminal:{session.Record.Id}",
+			WebPageViewModel page => $"web:{page.Record.Id}",
+			_ => throw new ArgumentException("A Windows reminder needs a tab target.", nameof(item))
+		};
+		var owner = item.Workspace is { } workspace ? $"project:{workspace.Id}" : item.IsOrchestrator ? "orchestrator" : "root";
+		// Windows replaces notifications with the same tag and group. The route in the XML
+		// still identifies a particular reminder, so a delayed click can't open its successor.
+		return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{target}\0{owner}")))[..16];
+	}
+
+	internal static void RemoveOrphans(string group)
+	{
+		var history = ToastNotificationManagerCompat.History;
+		foreach (var toast in history.GetHistory())
+		{
+			if (toast.Group != group || !Guid.TryParseExact(toast.Content.DocumentElement.GetAttribute("launch"), "N", out var id))
+			{
+				continue;
+			}
+			if (EventWaitHandle.TryOpenExisting(WindowsNotificationActivation.EventName(id), out var route))
+			{
+				route.Dispose();
+				continue;
+			}
+			history.Remove(toast.Tag, group);
 		}
 	}
 
@@ -105,14 +150,20 @@ internal sealed partial class WindowsAttentionNotification : IAttentionReminder
 		return file is null ? null : Path.Combine(AppContext.BaseDirectory, "Assets", "NotificationSounds", file);
 	}
 
-	private static void PlayCustomSound(NotificationSoundMode mode)
+	private static async Task PlayCustomSoundAsync(NotificationSoundMode mode, Action<Exception> reportFailure)
 	{
 		// The unpackaged desktop app has no ms-appx audio URI. Use the Windows system-sounds
-		// mixer for its WAV cues and respect the shell's current notification availability.
-		if (CustomSoundPath(mode) is { } path && SHQueryUserNotificationState(out var state) == 0 && state == 5)
+		// mixer and wait off the UI thread until the cue finishes.
+		try
 		{
-			const uint asyncFileInSystemMixer = 0x00000001 | 0x00000002 | 0x00020000 | 0x00200000;
-			_ = PlaySoundW(path, IntPtr.Zero, asyncFileInSystemMixer);
+			if (CustomSoundPath(mode) is { } path && SHQueryUserNotificationState(out var state) == 0 && state == 5)
+			{
+				await SoundPlayer.PlayAsync(path);
+			}
+		}
+		catch (Exception ex)
+		{
+			reportFailure(ex);
 		}
 	}
 

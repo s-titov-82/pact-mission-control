@@ -16,15 +16,15 @@ internal sealed partial class MainWindow
 {
 	private bool _hasTaskbarCompletionAttention;
 	private AttentionNotificationList? _notifications;
+	private string? _notificationGroup;
+	private SessionViewModel? _notificationViewedSession;
+	private bool _notificationHistoryChecked;
 
 	private void WireWindowsNotifications(string profileRoot)
 	{
 		var feed = EngineProbeController.ViewModel.Attention;
 		var group = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(profileRoot.ToUpperInvariant())))[..16];
-		void Report(Exception ex)
-		{
-			RunUiEvent("notification-failure", () => EngineProbeController.ReportUiFailureAsync("Windows notifications", ex));
-		}
+		_notificationGroup = group;
 		_notifications = new AttentionNotificationList((item, preferences) =>
 		{
 			var reason = item.Indicator switch
@@ -46,8 +46,8 @@ internal sealed partial class MainWindow
 					}
 					Activate();
 					await OpenAttentionTargetAsync(item);
-				}), Report);
-		}, Report);
+				}), ReportWindowsNotificationFailure, tag: WindowsAttentionNotification.GetTargetTag(item));
+		}, ReportWindowsNotificationFailure);
 		void AppearanceChanged(object? sender, EventArgs args)
 		{
 			RefreshWindowsNotifications();
@@ -69,7 +69,10 @@ internal sealed partial class MainWindow
 		});
 	}
 
-	private void RefreshWindowsNotifications()
+	private void ReportWindowsNotificationFailure(Exception ex) =>
+		RunUiEvent("notification-failure", () => EngineProbeController.ReportUiFailureAsync("Windows notifications", ex));
+
+	private void RefreshWindowsNotifications(bool activated = false)
 	{
 		if (_eventProducersDetached || _notifications is not { } notifications)
 		{
@@ -80,7 +83,25 @@ internal sealed partial class MainWindow
 			&& IsTerminalWindowVisible(IsVisible, WindowState) && WindowForegroundProbe.IsWindowForeground(this)
 			? terminal.Session
 			: null;
+		var openedSession = viewedSession is not null && !ReferenceEquals(_notificationViewedSession, viewedSession);
+		_notificationViewedSession = viewedSession;
 		notifications.Update(EngineProbeController.ViewModel.Attention.Items, App.CurrentAppearance, viewedSession);
+		if ((_notificationHistoryChecked && !openedSession && !activated)
+			|| _notificationGroup is not { } group || TryGetPlatformHandle()?.HandleDescriptor != "HWND")
+		{
+			return;
+		}
+		// Windows can retain reminders after their route has closed. Drop those on startup
+		// and when coming back to the app or opening a terminal, even if the feed is already clear.
+		_notificationHistoryChecked = true;
+		try
+		{
+			WindowsAttentionNotification.RemoveOrphans(group);
+		}
+		catch (Exception ex)
+		{
+			ReportWindowsNotificationFailure(ex);
+		}
 	}
 
 	private async Task OpenAttentionTargetAsync(AttentionItem item)
@@ -117,7 +138,7 @@ internal sealed partial class MainWindow
 		{
 			PublishTerminalWindowFacts();
 			UpdateTerminalPresentationVisibility();
-			RefreshWindowsNotifications();
+			RefreshWindowsNotifications(activated: true);
 			_hasTaskbarCompletionAttention = false;
 			UpdateTaskbarAttention();
 			// Coming back to the window is a good moment to re-read the change list.
