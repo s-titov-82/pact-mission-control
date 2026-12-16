@@ -78,6 +78,30 @@ public sealed partial class CodexScreenProfile : AgentScreenProfileBase
 	[GeneratedRegex(@"(?<descr>Worked\sfor\s\d{1,2}[hms])|[\s\r\n]─{25,}[\s\r\n]|(?<descr>Run /usage to use one)|>_\sOpenAI\sCodex\s\(v", RegexOptions.RightToLeft)]
 	private static partial Regex WorkedForRx();
 
+	/// <inheritdoc />
+	private protected override string? DescribeCompletedReply(string screen, int promptAt)
+	{
+		if (screen[promptAt] != '›')
+		{
+			return null;
+		}
+
+		var lineStart = screen.LastIndexOf('\n', promptAt) + 1;
+		if (!screen.AsSpan(lineStart, promptAt - lineStart).IsWhiteSpace())
+		{
+			return null;
+		}
+
+		// Codex can put its entire final answer below the timestamped header. Search
+		// the visible transcript backwards, stopping at a newer user turn.
+		var boundary = ReplyBoundaryRx().Match(screen, 0, lineStart);
+		return boundary.Groups["descr"].Success ? boundary.Groups["descr"].Value : null;
+	}
+
+	[GeneratedRegex(@"^[ \t]*(?:›|(?:[^\w\s][ \t]+)?(?<descr>Worked for \d+[hms])(?: \d+[hms])*"
+		+ @"[ \t]+[•·][ \t]+\d{1,2}:\d{2}[ \t]*\r?\n\s*•[ \t]+)", RegexOptions.Multiline | RegexOptions.RightToLeft)]
+	private static partial Regex ReplyBoundaryRx();
+
 	[GeneratedRegex(@"■\sConversation\sinterrupted|■ request timed out|To continue this session, run", RegexOptions.RightToLeft)]
 	private static partial Regex InterruptedRx();
 

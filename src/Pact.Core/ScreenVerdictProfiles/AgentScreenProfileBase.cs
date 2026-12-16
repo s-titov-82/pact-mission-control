@@ -71,6 +71,9 @@ namespace Pact.Core.ScreenVerdictProfiles
 		/// <summary>Recognizes an answer control anchored to the current end of the screen.</summary>
 		private protected virtual string? DescribeCurrentInputRequest(string screen) => null;
 
+		/// <summary>Recognizes a completion header separated from the current prompt by a long final answer.</summary>
+		private protected virtual string? DescribeCompletedReply(string screen, int promptAt) => null;
+
 		/// <summary>
 		/// Inspects the prompt tail without exposing its text. Profiles without a readable
 		/// composer return null.
@@ -225,9 +228,12 @@ namespace Pact.Core.ScreenVerdictProfiles
 
 			if (busyAt < 0 && doneAt < 0 && inputRequestAt < 0)
 			{
+				var completion = promptAt >= 0
+					? DescribeCompletedReply(screen, screen.Length - window.Length + promptAt)
+					: null;
 				return new(
-					TerminalScreenVerdictState.Unknown,
-					string.Empty,
+					completion is null ? TerminalScreenVerdictState.Unknown : TerminalScreenVerdictState.Done,
+					completion ?? string.Empty,
 					lastMessage,
 					promptIsEmpty,
 					promptEvidence);

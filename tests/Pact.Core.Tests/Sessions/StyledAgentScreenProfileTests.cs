@@ -115,6 +115,32 @@ public sealed class StyledAgentScreenProfileTests
 		verdict.PromptIsEmpty.ShouldBe(expected);
 	}
 
+	[TestCase("", TerminalScreenVerdictState.Done)]
+	[TestCase("› Next task", TerminalScreenVerdictState.Unknown)]
+	[TestCase("• Working (2s • esc to interrupt)", TerminalScreenVerdictState.Busy)]
+	[TestCase("• Continue?", TerminalScreenVerdictState.InputRequested)]
+	public void Codex_long_final_answer_respects_the_current_turn(string newerLine, TerminalScreenVerdictState expected)
+	{
+		const string placeholder = "Ask Codex to do anything";
+		var rows = ImmutableArray.CreateBuilder<TerminalScreenRow>();
+		rows.Add(new("▸ Worked for 26m 53s • 16:02", false, null));
+		rows.Add(new("", false, null));
+		rows.Add(new("• The Windows build is ready.", false, null));
+		for (var i = 0; i < 20; i++)
+		{
+			rows.Add(new("  • " + new string('x', 175), false, []));
+		}
+		rows.Add(new("  Copied 1487 chars to host clipboard", false, []));
+		rows.Add(new(newerLine, false, []));
+		rows.Add(new("› " + placeholder, false, [new(2, placeholder.Length)]));
+		rows.Add(new("GPT-6.2-Astra high · D:/repo · Context 60% used · Main [default]", false, []));
+		rows.Add(new("← for agents · ? for shortcuts", false, []));
+
+		var verdict = CodexScreenProfile.Instance.Classify(TerminalScreenSnapshot.FromRows(rows.ToImmutable(), 200, true));
+
+		verdict.State.ShouldBe(expected);
+	}
+
 	[TestCase(AgentKind.Claude, true)]
 	[TestCase(AgentKind.Codex, true)]
 	[TestCase(AgentKind.Claude, false)]
