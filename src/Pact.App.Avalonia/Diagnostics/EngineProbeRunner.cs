@@ -303,6 +303,7 @@ internal sealed class EngineProbeRunner
 			File.Delete(localPagePath);
 		}
 
+		await VerifyShutdownOverlayAsync(window);
 		return new ProductionEvidence(
 			session.Record.Id,
 			runtimeStarted,
@@ -313,6 +314,30 @@ internal sealed class EngineProbeRunner
 			controller.DiagnosticSnapshot,
 			domEvidence,
 			webProcessAttribution);
+	}
+
+	private static async Task VerifyShutdownOverlayAsync(MainWindow window)
+	{
+		var controller = window.EngineProbeController;
+		var view = window.GetVisualDescendants().OfType<TerminalWebViewControl>().Single()
+			.GetVisualDescendants().OfType<NativeWebView>().Single();
+		TaskCompletionSource clicked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		void OnAction(object? sender, EventArgs args)
+		{
+			clicked.TrySetResult();
+		}
+		controller.BusyOverlayActionRequested += OnAction;
+		try
+		{
+			controller.BeginShutdown();
+			await controller.SetBusyOverlayAsync("Saving session state...", true, true, "Force close");
+			await view.InvokeScript("Array.from(document.querySelectorAll('button')).find(b => b.textContent === 'Force close' && b.getClientRects().length)?.click()");
+			await clicked.Task.WaitAsync(TimeSpan.FromSeconds(5));
+		}
+		finally
+		{
+			controller.BusyOverlayActionRequested -= OnAction;
+		}
 	}
 
 	private static async Task CheckFrameRemovalAsync(MainWindow window)

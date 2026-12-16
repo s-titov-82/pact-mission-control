@@ -3247,17 +3247,22 @@ public sealed class AvaloniaMainShellControllerTests
 	}
 
 	[Test]
-	public async Task BusyOverlayMirrorsToTerminalAndForwardsForceCloseAction()
+	public async Task ShutdownOverlayForwardsForceCloseUntilTerminalHostCleanup()
 	{
 		await using ControllerFixture fixture = new();
-		var actionRequested = false;
-		fixture.Controller.BusyOverlayActionRequested += (_, _) => actionRequested = true;
+		var requests = 0;
+		fixture.Controller.BusyOverlayActionRequested += (_, _) => requests++;
 
+		fixture.Controller.BeginShutdown();
 		await fixture.Controller.SetBusyOverlayAsync("Saving session state...", true, true, "Force close");
 		fixture.Host.RaiseBusyOverlayActionRequested();
 
 		fixture.Host.BusyOverlayCalls.Single().ShouldBe(("Saving session state...", true, true, "Force close"));
-		actionRequested.ShouldBeTrue();
+		requests.ShouldBe(1);
+
+		await fixture.Controller.ShutdownAsync();
+		fixture.Host.RaiseBusyOverlayActionRequested();
+		requests.ShouldBe(1);
 	}
 
 	[Test]

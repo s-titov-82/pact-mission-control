@@ -2236,6 +2236,7 @@ internal sealed partial class AvaloniaMainShellController : INotifyPropertyChang
 			}),
 			failures);
 		await RunCleanupStepAsync(DisposeWebViewsAsync, failures);
+		_terminalHost.BusyOverlayActionRequested -= OnBusyOverlayActionRequested;
 		if (failures.Count > 0)
 		{
 			throw new AggregateException("Avalonia shell shutdown failed.", failures);
@@ -2861,7 +2862,6 @@ internal sealed partial class AvaloniaMainShellController : INotifyPropertyChang
 		_terminalHost.SelectionDismissed -= OnSelectionDismissed;
 		_terminalHost.AgentMouseReleased -= OnAgentMouseReleased;
 		_terminalHost.LinkRequested -= OnTerminalLinkRequested;
-		_terminalHost.BusyOverlayActionRequested -= OnBusyOverlayActionRequested;
 		_terminalHost.PasteRequested -= OnPasteRequested;
 		_terminalHost.CopyRequested -= OnCopyRequested;
 		_webPageCoordinator.SourceChanged -= OnWebPageSourceChanged;

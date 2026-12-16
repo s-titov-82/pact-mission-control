@@ -310,7 +310,9 @@ internal sealed class AvaloniaTerminalWebViewHost : ITerminalWebViewHost, IAsync
 	private void HandleMessage(string json)
 	{
 		var message = TerminalWebMessageDecoder.TryDecode(json);
-		if (message is null)
+		// During shutdown the overlay is still interactive while session state is saved.
+		if (message is null || (Volatile.Read(ref _eventProducersAttached) == 0
+			&& message is not TerminalWebMessage.BusyOverlayAction))
 		{
 			return;
 		}
@@ -506,13 +508,20 @@ internal sealed class AvaloniaTerminalWebViewHost : ITerminalWebViewHost, IAsync
 		ObjectDisposedException exception = new(nameof(AvaloniaTerminalWebViewHost));
 		_initializationGate?.Cancel(exception);
 		_selectedTextCompletionSource?.TrySetException(exception);
-		await _outputBatcher.DisposeAsync();
-		DetachEventProducers();
-		await Dispatcher.UIThread.InvokeAsync(() =>
+		try
 		{
-			RecordDiagnostic("host-disposing");
-		});
-		_selectionLock.Dispose();
+			await _outputBatcher.DisposeAsync();
+		}
+		finally
+		{
+			DetachEventProducers();
+			await Dispatcher.UIThread.InvokeAsync(() =>
+			{
+				_webView.WebMessageReceived -= _onWebMessageReceived;
+				RecordDiagnostic("host-disposing");
+			});
+			_selectionLock.Dispose();
+		}
 	}
 
 	internal void DetachEventProducers()
@@ -524,7 +533,6 @@ internal sealed class AvaloniaTerminalWebViewHost : ITerminalWebViewHost, IAsync
 
 		_uiTaskDispatcher.Post(() =>
 		{
-			_webView.WebMessageReceived -= _onWebMessageReceived;
 			_webView.AdapterCreated -= OnAdapterCreated;
 			_webView.AdapterDestroyed -= OnAdapterDestroyed;
 			_webView.NavigationCompleted -= OnNavigationCompleted;
