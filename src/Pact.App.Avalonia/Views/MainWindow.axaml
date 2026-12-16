@@ -80,7 +80,7 @@
             HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
             HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
             AutomationProperties.Name="Open actions panel" ToolTip.Tip="Open actions panel"
-            PointerEntered="OnRightPanelRailEntered" Click="OnRightPanelRailClicked">
+            Click="OnRightPanelRailClicked">
       <StackPanel HorizontalAlignment="Center" Spacing="6">
         <TextBlock HorizontalAlignment="Center" Text="‹" FontSize="18" />
         <Border x:Name="RightPanelAttentionBadge" CornerRadius="8" MinWidth="14" Padding="2,0"

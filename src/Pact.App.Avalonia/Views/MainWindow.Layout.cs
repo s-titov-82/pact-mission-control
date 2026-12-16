@@ -146,8 +146,6 @@ internal sealed partial class MainWindow
 		RightActions.SetPanelPinned(pinned);
 	}
 
-	private void OnRightPanelRailEntered(object? sender, PointerEventArgs args) => OpenRightPanel();
-
 	private void OnRightPanelRailClicked(object? sender, RoutedEventArgs args)
 	{
 		OpenRightPanel();

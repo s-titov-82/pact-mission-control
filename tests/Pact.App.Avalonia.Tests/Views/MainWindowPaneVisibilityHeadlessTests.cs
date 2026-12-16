@@ -33,7 +33,7 @@ namespace Pact.App.Avalonia.Tests.Views;
 public sealed class MainWindowPaneVisibilityHeadlessTests
 {
 	[AvaloniaTest]
-	public async Task Auto_hidden_right_panel_shows_background_attention_without_resizing_the_center_on_reveal()
+	public async Task Auto_hidden_right_panel_opens_on_click_without_resizing_the_center()
 	{
 		using ApplicationStyleScope styles = new();
 		await using WindowFixture fixture = new();
@@ -42,6 +42,7 @@ public sealed class MainWindowPaneVisibilityHeadlessTests
 		var center = window.FindControl<Grid>("CenterPane")!;
 		center.Children.Remove(window.FindControl<TerminalPaneView>("TerminalPane")!);
 		center.Children.Remove(window.FindControl<BrowserPaneView>("BrowserPane")!);
+		center.Background = global::Avalonia.Media.Brushes.Transparent;
 		window.Show();
 		window.UpdateLayout();
 		var pinnedWidth = center.Bounds.Width;
@@ -62,7 +63,12 @@ public sealed class MainWindowPaneVisibilityHeadlessTests
 		backgroundPage.SetMonitorUnread(true);
 		Dispatcher.UIThread.RunJobs();
 		badge.IsEffectivelyVisible.ShouldBeTrue();
-		rail.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+		var railPoint = rail.TranslatePoint(new Point(rail.Bounds.Width / 2, rail.Bounds.Height / 2), window)!.Value;
+		window.MouseMove(railPoint);
+		rail.IsPointerOver.ShouldBeTrue();
+		popup.IsOpen.ShouldBeFalse();
+		window.MouseDown(railPoint, MouseButton.Left);
+		window.MouseUp(railPoint, MouseButton.Left);
 		Dispatcher.UIThread.RunJobs();
 		window.UpdateLayout();
 		popup.IsOpen.ShouldBeTrue();
@@ -86,6 +92,11 @@ public sealed class MainWindowPaneVisibilityHeadlessTests
 		popup.IsOpen.ShouldBeFalse();
 		rail.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 		popup.IsOpen.ShouldBeTrue();
+		var centerPoint = center.TranslatePoint(new Point(5, center.Bounds.Height / 2), window)!.Value;
+		window.MouseDown(centerPoint, MouseButton.Left);
+		window.MouseUp(centerPoint, MouseButton.Left);
+		popup.IsOpen.ShouldBeFalse();
+		rail.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 		pin.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 		window.UpdateLayout();
 		popup.IsOpen.ShouldBeFalse();
