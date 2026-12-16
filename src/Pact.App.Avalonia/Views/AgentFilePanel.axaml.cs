@@ -1,8 +1,10 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Pact.App.Avalonia.Platform;
 using Pact.Presentation.Services;
 using Pact.Presentation.ViewModels;
 
@@ -19,13 +21,21 @@ internal sealed partial class AgentFilePanel : UserControl
 
 	private static readonly TimeSpan LinkNoticeTime = TimeSpan.FromSeconds(5);
 	private readonly DispatcherTimer _linkNoticeTimer;
+	private readonly Action<string> _showInExplorer;
+	private readonly Func<string, Task> _openFile;
 	private Control? _pane;
 	private Window? _window;
 	private AgentFileDocument? _document;
 	private bool _requestCloseOnPopupClosed;
 
-	public AgentFilePanel()
+	public AgentFilePanel() : this(AvaloniaExternalLauncher.ShowInExplorer, new AvaloniaExternalLauncher().OpenFileAsync)
 	{
+	}
+
+	internal AgentFilePanel(Action<string> showInExplorer, Func<string, Task> openFile)
+	{
+		_showInExplorer = showInExplorer;
+		_openFile = openFile;
 		InitializeComponent();
 		MarkdownPreviewHook.Attach(
 			MarkdownView,
@@ -159,6 +169,43 @@ internal sealed partial class AgentFilePanel : UserControl
 	}
 
 	private void OnCloseClicked(object? sender, RoutedEventArgs e) => CloseRequested?.Invoke(this, EventArgs.Empty);
+
+	private async void OnFileActionClicked(object? sender, RoutedEventArgs e)
+	{
+		if (_document is not { } document)
+		{
+			return;
+		}
+
+		try
+		{
+			if (sender == CopyPathButton)
+			{
+				var clipboard = _window?.Clipboard ?? throw new InvalidOperationException("Clipboard unavailable.");
+				await clipboard.SetTextAsync(document.FullPath);
+			}
+			else if (!File.Exists(document.FullPath))
+			{
+				ShowLinkNotice("File not found.");
+			}
+			else if (sender == ShowInFolderButton)
+			{
+				_showInExplorer(document.FullPath);
+			}
+			else if (sender == OpenFileButton)
+			{
+				await _openFile(document.FullPath);
+			}
+		}
+		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException
+			or System.Runtime.InteropServices.ExternalException)
+		{
+			if (IsOpen && _document == document)
+			{
+				ShowLinkNotice(ex.Message);
+			}
+		}
+	}
 
 	private void OnPopupClosed(object? sender, EventArgs e)
 	{

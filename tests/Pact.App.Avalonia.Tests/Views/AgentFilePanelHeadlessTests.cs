@@ -5,6 +5,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Headless.NUnit;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Headless;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
@@ -17,6 +18,37 @@ namespace Pact.App.Avalonia.Tests.Views;
 
 public sealed class AgentFilePanelHeadlessTests
 {
+	[AvaloniaTest]
+	public async Task Header_actions_use_the_current_file_for_text_and_binary_previews()
+	{
+		using var folder = TemporaryDirectory.Create();
+		var text = Path.Combine(folder.Path, "my notes.txt");
+		var binary = Path.Combine(folder.Path, "данные, 2.bin");
+		await File.WriteAllTextAsync(text, "some text");
+		await File.WriteAllBytesAsync(binary, [0, 1, 2]);
+		List<string> revealed = [];
+		List<string> opened = [];
+		using var host = new PanelHost(new AgentFilePanel(revealed.Add, path =>
+		{
+			opened.Add(path);
+			return Task.CompletedTask;
+		}));
+		foreach (var path in new[] { text, binary })
+		{
+			host.Panel.Show(await AgentFileDocument.LoadAsync(path, null, default), host.Pane);
+			host.Window.UpdateLayout();
+			foreach (var name in new[] { "ShowInFolderButton", "CopyPathButton", "OpenFileButton" })
+			{
+				var button = host.Panel.FindControl<Button>(name)!;
+				button.IsEffectivelyVisible.ShouldBeTrue();
+				button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+			}
+			(await host.Window.Clipboard!.TryGetTextAsync()).ShouldBe(path);
+		}
+		revealed.ShouldBe([text, binary]);
+		opened.ShouldBe([text, binary]);
+	}
+
 	[AvaloniaTest]
 	public void A_text_file_shows_read_only_with_its_path()
 	{
@@ -235,9 +267,9 @@ public sealed class AgentFilePanelHeadlessTests
 
 	private sealed class PanelHost : IDisposable
 	{
-		public PanelHost()
+		public PanelHost(AgentFilePanel? panel = null)
 		{
-			Panel = new AgentFilePanel();
+			Panel = panel ?? new AgentFilePanel();
 			Pane = new Grid { Width = 1000, Height = 600, Children = { Panel } };
 			Window = new Window
 			{

@@ -18,7 +18,7 @@
             BoxShadow="-6 0 24 0 #50000000"
             Focusable="True"
             KeyDown="OnPanelKeyDown">
-      <Grid RowDefinitions="Auto,*">
+      <Grid RowDefinitions="Auto,Auto,*">
         <Grid ColumnDefinitions="*,Auto" Margin="12,10,8,8">
           <StackPanel Spacing="2">
             <TextBlock x:Name="FileNameText" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
@@ -28,7 +28,17 @@
           <Button x:Name="CloseButton" Grid.Column="1" Classes="compact-icon" VerticalAlignment="Top"
                   ToolTip.Tip="Close" Content="✕" Click="OnCloseClicked" />
         </Grid>
-        <Grid Grid.Row="1">
+        <WrapPanel Grid.Row="1" Margin="12,0,8,4">
+          <Button x:Name="ShowInFolderButton" Classes="compact-icon" Margin="0,0,6,4"
+                  AutomationProperties.Name="Show in File Explorer" ToolTip.Tip="Show in File Explorer"
+                  Click="OnFileActionClicked">
+            <PathIcon Width="16" Height="16" Data="{DynamicResource AppFolderIcon}" />
+          </Button>
+          <Button x:Name="CopyPathButton" Margin="0,0,6,4" Content="Copy path" Click="OnFileActionClicked" />
+          <Button x:Name="OpenFileButton" Margin="0,0,0,4" Content="Open" Click="OnFileActionClicked"
+                  ToolTip.Tip="Open in the default application" />
+        </WrapPanel>
+        <Grid Grid.Row="2">
           <editing:SourceEditor x:Name="TextView" Margin="10,0,10,10" IsReadOnly="True" IsVisible="False"
                                 FontFamily="Cascadia Mono, Consolas, monospace" FontSize="13"
                                 HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" />
