@@ -61,7 +61,7 @@
       <StackPanel x:Name="AgentFilesSection" Margin="0,20,0,0" IsVisible="False">
         <TextBlock FontWeight="SemiBold" Text="Agent files" />
         <ScrollViewer MaxHeight="240" Margin="0,8,0,0" VerticalScrollBarVisibility="Auto"
-                      HorizontalScrollBarVisibility="Disabled">
+                      HorizontalScrollBarVisibility="Disabled" AllowAutoHide="False">
           <ItemsControl x:Name="AgentFilesList">
             <ItemsControl.ItemTemplate>
               <DataTemplate>

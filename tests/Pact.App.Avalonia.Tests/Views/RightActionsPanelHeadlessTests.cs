@@ -213,6 +213,24 @@ public sealed class RightActionsPanelHeadlessTests
 	}
 
 	[AvaloniaTest]
+	public void Scrolling_agent_files_leaves_remove_buttons_clear_of_the_scrollbar()
+	{
+		using var files = AgentFiles([.. Enumerable.Range(1, 15).Select(i => $@"C:\tools\file {i}.txt")]);
+		RightActionsPanel panel = new() { AgentFiles = files, Width = 400 };
+		InThemedWindow(panel, () =>
+		{
+			var section = panel.FindControl<Control>("AgentFilesSection")!;
+			var scrollbar = section.GetVisualDescendants().OfType<global::Avalonia.Controls.Primitives.ScrollBar>()
+				.Single(bar => bar.Orientation == global::Avalonia.Layout.Orientation.Vertical);
+			scrollbar.IsEffectivelyVisible.ShouldBeTrue();
+			var cross = AgentFileButtons(panel).First(button => Equals(ToolTip.GetTip(button), "Remove link"));
+			var right = cross.TranslatePoint(new Point(cross.Bounds.Width, 0), section)!.Value.X;
+			right.ShouldBeLessThanOrEqualTo(scrollbar.TranslatePoint(default, section)!.Value.X);
+		});
+	}
+
+	[AvaloniaTest]
+	[AvaloniaTest]
 	public void Clicking_an_agent_file_raises_the_request()
 	{
 		using var files = AgentFiles(@"C:\tools\a.txt");
