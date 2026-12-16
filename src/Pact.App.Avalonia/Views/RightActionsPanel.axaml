@@ -58,6 +58,10 @@
         <TextBlock x:Name="ChangesEntryRemarks" Margin="10,4,0,0" FontSize="11" IsVisible="False"
                    Foreground="{DynamicResource AppTextMutedBrush}" />
       </StackPanel>
+      <Button x:Name="TransferSessionButton" Margin="0,12,0,0" IsVisible="False"
+              HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+              Content="Transfer to another agent…" Click="OnTransferSessionClicked"
+              ToolTip.Tip="Open a copy of the conversation and agent file links in another profile" />
       <StackPanel x:Name="AgentFilesSection" Margin="0,20,0,0" IsVisible="False">
         <TextBlock FontWeight="SemiBold" Text="Agent files" />
         <ScrollViewer MaxHeight="240" Margin="0,8,0,0" VerticalScrollBarVisibility="Auto"

@@ -1357,6 +1357,55 @@ public sealed class AvaloniaMainShellControllerTests
 	}
 
 	[Test]
+	public async Task Transfer_opens_a_new_profile_with_an_independent_conversation_and_file_links()
+	{
+		await using ControllerFixture fixture = new(withSessions: false);
+		var token = TestContext.CurrentContext.CancellationToken;
+		await fixture.Controller.InitializeAsync(new Uri("file:///terminal.html"), token);
+		var workspace = fixture.ViewModel.Workspaces.Single();
+		AgentProfileRecord codex = new("source", AgentKind.Codex, "Codex", "codex", "codex resume", "pwsh")
+		{
+			NativeConfigDirectory = Path.Combine(fixture.Root, "source")
+		};
+		AgentProfileRecord claude = new("dest", AgentKind.Claude, "Claude PT", "claude", "claude --resume", "pwsh")
+		{
+			NativeConfigDirectory = Path.Combine(fixture.Root, "target")
+		};
+		fixture.ViewModel.ReplaceShellProfiles([codex, claude, claude with { Id = "missing", ResumeCommandTemplate = null }]);
+		var original = Guid.NewGuid();
+		var folder = Directory.CreateDirectory(Path.Combine(codex.NativeConfigDirectory, "sessions", "2026"));
+		var log = Path.Combine(folder.FullName, $"rollout-test-{original}.jsonl");
+		const string dialogue = """
+			{"type":"event_msg","timestamp":"2026-01-01T10:00:00Z","payload":{"type":"item_completed","item":{"type":"UserMessage","content":[{"type":"text","text":"first question"}]}}}
+			{"type":"event_msg","timestamp":"2026-01-01T10:00:01Z","payload":{"type":"item_completed","item":{"type":"AgentMessage","content":[{"type":"Text","text":"first answer"}]}}}
+			""";
+		await File.WriteAllTextAsync(log, dialogue, token);
+		AgentFileLink file = new(Path.Combine(fixture.Root, "report.pdf"), "Report", DateTimeOffset.UtcNow);
+		var source = await fixture.ViewModel.CreateSessionAsync("original", workspace.Id, codex.Kind, codex.DisplayName,
+			fixture.Root, codex.CommandTemplate, $"codex resume {original}", token, launchProfile: codex, fileLinks: [file]);
+		await fixture.Controller.SelectSessionAsync(source, startIfNeeded: false, cancellationToken: token);
+		fixture.Controller.TransferTargets(source).ShouldHaveSingleItem().ShouldBe(claude);
+
+		await fixture.Controller.TransferSessionAsync(source, claude, token);
+
+		var copy = fixture.ViewModel.SelectedSession.ShouldNotBeNull().Record;
+		copy.LaunchProfileId.ShouldBe(claude.Id);
+		copy.NativeConfigDirectory.ShouldBe(claude.NativeConfigDirectory);
+		copy.FileLinks.ShouldHaveSingleItem().ShouldBe(file);
+		var id = Guid.Parse(AgentResumeCommandExtractor.TryGetResumeId(copy.ResumeCommand)!);
+		id.ShouldNotBe(original);
+		fixture.Backends.Last().LastStartOptions.ShouldNotBeNull().CommandLine.ShouldContain(id.ToString());
+		var imported = Directory.GetFiles(claude.NativeConfigDirectory, $"{id}.jsonl", SearchOption.AllDirectories).Single();
+		var lines = await File.ReadAllLinesAsync(imported, token);
+		lines.Length.ShouldBe(2);
+		lines[0].ShouldContain("first question");
+		lines[1].ShouldContain("first answer");
+		await fixture.ViewModel.RemoveSessionFileLinkAsync(copy.Id, file.Path, token);
+		source.Record.FileLinks.ShouldHaveSingleItem().ShouldBe(file);
+		(await File.ReadAllTextAsync(log, token)).ShouldBe(dialogue);
+	}
+
+	[Test]
 	public async Task Agent_files_follow_the_shown_session()
 	{
 		await using ControllerFixture fixture = new(gitRepository: true);

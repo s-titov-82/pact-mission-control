@@ -803,6 +803,10 @@ internal sealed partial class MainWindow : Window, IDisposable
 			handler => SelectionActions.CloseRequested += handler,
 			handler => SelectionActions.CloseRequested -= handler,
 			EngineProbeController.CloseSelectionActions);
+		ObserveAction<Control>(
+			handler => RightActions.TransferSessionRequested += handler,
+			handler => RightActions.TransferSessionRequested -= handler,
+			OpenTransferFlyout);
 		ObserveEvent<AgentFileItem>(
 			handler => RightActions.AgentFileRequested += handler,
 			handler => RightActions.AgentFileRequested -= handler,
@@ -1166,6 +1170,28 @@ internal sealed partial class MainWindow : Window, IDisposable
 		{
 			_gitDialogDepth--;
 		}
+	}
+
+	private void OpenTransferFlyout(Control anchor)
+	{
+		var controller = EngineProbeController;
+		if (controller.CurrentAgentFiles?.Session is not { } source)
+		{
+			return;
+		}
+
+		MenuFlyout flyout = new();
+		foreach (var target in controller.TransferTargets(source))
+		{
+			MenuItem item = new() { Header = target.DisplayName };
+			item.Click += (_, _) => RunUiEvent("transfer-session", () => controller.TransferSessionAsync(source, target));
+			flyout.Items.Add(item);
+		}
+		if (flyout.Items.Count == 0)
+		{
+			flyout.Items.Add(new MenuItem { Header = "No compatible profile with a resume command", IsEnabled = false });
+		}
+		flyout.ShowAt(anchor);
 	}
 
 	private void OpenShellProfileFlyout(WorkspaceActionFlyoutRequest request)

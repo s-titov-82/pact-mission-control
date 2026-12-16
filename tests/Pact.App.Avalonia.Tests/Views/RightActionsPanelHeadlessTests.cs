@@ -230,6 +230,23 @@ public sealed class RightActionsPanelHeadlessTests
 	}
 
 	[AvaloniaTest]
+	public void Transfer_is_available_without_file_links_only_while_a_session_is_shown()
+	{
+		using var files = AgentFiles();
+		RightActionsPanel panel = new() { AgentFiles = files };
+		InThemedWindow(panel, () =>
+		{
+			var button = panel.FindControl<Button>("TransferSessionButton")!;
+			button.IsVisible.ShouldBeTrue();
+			Control? anchor = null;
+			panel.TransferSessionRequested += (_, sender) => anchor = sender;
+			button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+			anchor.ShouldBeSameAs(button);
+			panel.AgentFiles = null;
+			button.IsVisible.ShouldBeFalse();
+		});
+	}
+
 	[AvaloniaTest]
 	public void Clicking_an_agent_file_raises_the_request()
 	{

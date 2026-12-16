@@ -9,6 +9,7 @@ using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using Pact.App.Avalonia.Lifecycle;
 using Pact.App.Avalonia.Views.Diff;
+using Pact.Core.Agents;
 using Pact.Core.Prompting;
 using Pact.Presentation.ViewModels;
 
@@ -207,9 +208,15 @@ internal sealed partial class RightActionsPanel : UserControl
 
 	private void RefreshAgentFiles()
 	{
+		TransferSessionButton.IsVisible = AgentFiles?.Session.Record.Kind is AgentKind.Claude or AgentKind.Codex;
 		AgentFilesSection.IsVisible = AgentFiles?.HasItems == true;
 		AgentFilesList.ItemsSource = AgentFiles?.Items;
 	}
+
+	internal event EventHandler<Control>? TransferSessionRequested;
+
+	private void OnTransferSessionClicked(object? sender, RoutedEventArgs e) =>
+		TransferSessionRequested?.Invoke(this, TransferSessionButton);
 
 	private void OnAgentFileClicked(object? sender, RoutedEventArgs e)
 	{

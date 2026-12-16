@@ -670,7 +670,8 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
 		CancellationToken cancellationToken,
 		string? workspaceId = null,
 		bool select = true,
-		AgentProfileRecord? launchProfile = null)
+		AgentProfileRecord? launchProfile = null,
+		IReadOnlyList<AgentFileLink>? fileLinks = null)
 	{
 		var targetProjectId = string.IsNullOrWhiteSpace(workspaceId)
 			? projectId
@@ -688,7 +689,8 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
 			now)
 		{
 			LaunchProfileId = launchProfile?.Id ?? string.Empty,
-			NativeConfigDirectory = launchProfile?.NativeConfigDirectory
+			NativeConfigDirectory = launchProfile?.NativeConfigDirectory,
+			FileLinks = fileLinks?.ToArray() ?? []
 		};
 
 		var updatedProject = await _structurePersistence.AddSessionAsync(
@@ -725,7 +727,8 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
 		string launchCommand,
 		string? resumeCommand,
 		CancellationToken cancellationToken,
-		AgentProfileRecord? launchProfile = null)
+		AgentProfileRecord? launchProfile = null,
+		IReadOnlyList<AgentFileLink>? fileLinks = null)
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(workingDirectory);
 		ArgumentException.ThrowIfNullOrWhiteSpace(launchCommand);
@@ -742,7 +745,8 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
 			now)
 		{
 			LaunchProfileId = launchProfile?.Id ?? string.Empty,
-			NativeConfigDirectory = launchProfile?.NativeConfigDirectory
+			NativeConfigDirectory = launchProfile?.NativeConfigDirectory,
+			FileLinks = fileLinks?.ToArray() ?? []
 		};
 
 		var record = await _rootPersistence.AddSessionAsync(session, cancellationToken);
