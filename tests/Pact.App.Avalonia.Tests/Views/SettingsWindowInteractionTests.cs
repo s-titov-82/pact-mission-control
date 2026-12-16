@@ -38,6 +38,37 @@ public sealed class SettingsWindowInteractionTests : IDisposable
 	public void Dispose() => _temporaryDirectory.Dispose();
 
 	[AvaloniaTest]
+	public async Task Editing_terminal_profile_id_keeps_advanced_settings_open()
+	{
+		var (vm, _) = await CreateViewModelAsync();
+		using var window = CreateWindow(vm);
+		window.InitialSection = SettingsSection.LaunchProfiles;
+		await window.InitializeAsync();
+		window.Show();
+		await DrainUiFourTimesAsync();
+
+		var section = vm.ActiveSection.ShouldBeOfType<LaunchProfilesSectionViewModel>();
+		var profile = section.SelectedItem.ShouldBeOfType<ShellProfileItemViewModel>();
+		var originalId = profile.Id;
+		var advanced = window.GetVisualDescendants().OfType<Expander>().Single();
+		advanced.IsExpanded.ShouldBeFalse();
+		advanced.SetCurrentValue(Expander.IsExpandedProperty, true);
+		await DrainUiTwiceAsync();
+		var editor = advanced.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "LaunchProfileIdTextBox");
+		editor.Focus().ShouldBeTrue();
+		editor.CaretIndex = originalId.Length;
+		foreach (var suffix in new[] { "x", "y" })
+		{
+			window.KeyTextInput(suffix);
+			await DrainUiTwiceAsync();
+			advanced.IsExpanded.ShouldBeTrue();
+			editor.IsFocused.ShouldBeTrue();
+		}
+		profile.Id.ShouldBe(originalId + "xy");
+		window.Close();
+	}
+
+	[AvaloniaTest]
 	public async Task Root_test_terminal_requires_saved_template_edits()
 	{
 		(var vm, _) = await CreateViewModelAsync();

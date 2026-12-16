@@ -288,10 +288,10 @@
         <CheckBox IsVisible="{Binding HasPreset}" Content="{Binding PresetOptionLabel}"
                   IsChecked="{Binding PresetOptionEnabled}" />
         <Expander Header="Launch commands and advanced settings" HorizontalAlignment="Stretch"
-                  IsExpanded="{Binding HasPreset, Converter={StaticResource Not}, Mode=OneWay}">
+                  IsExpanded="{Binding AdvancedSettingsExpanded, Mode=TwoWay}">
         <Grid ColumnDefinitions="180,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto">
           <TextBlock Grid.Row="0" Grid.Column="0" Classes="SettingsFieldLabel" Text="Id" />
-          <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding Id}" />
+          <TextBox x:Name="LaunchProfileIdTextBox" Grid.Row="0" Grid.Column="1" Text="{Binding Id}" />
           <TextBlock Grid.Row="3" Grid.Column="0" Classes="SettingsFieldLabel" Text="Command" />
           <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding CommandTemplate}" />
           <TextBlock Grid.Row="4" Grid.Column="0" Classes="SettingsFieldLabel" Text="Resume command" />

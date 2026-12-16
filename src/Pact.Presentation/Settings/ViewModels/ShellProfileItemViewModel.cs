@@ -17,6 +17,7 @@ public sealed class ShellProfileItemViewModel : SettingsItemViewModelBase
 	private string? _nativeConfigDirectory;
 	private const string Untested = "Launch, restore and MCP connection: Not tested.";
 	private bool _checking;
+	private bool? _advancedSettingsExpanded;
 
 	/// <summary>Creates an item over its JSON node.</summary>
 	public ShellProfileItemViewModel(JsonObject node)
@@ -120,6 +121,13 @@ public sealed class ShellProfileItemViewModel : SettingsItemViewModelBase
 	public bool HasPreset => PresetCommand is not null &&
 		(CommandTemplate == PresetCommand || CommandTemplate == $"{PresetCommand} {PresetOption}");
 
+	/// <summary>Shows custom commands by default and remembers the user's choice while editing this profile.</summary>
+	public bool AdvancedSettingsExpanded
+	{
+		get => _advancedSettingsExpanded ?? !HasPreset;
+		set => SetField(ref _advancedSettingsExpanded, value);
+	}
+
 	/// <summary>Describes the effect on newly launched terminals.</summary>
 	public string PresetOptionLabel => Kind switch
 	{
@@ -146,6 +154,10 @@ public sealed class ShellProfileItemViewModel : SettingsItemViewModelBase
 	{
 		Diagnostics = Untested;
 		OnPropertyChanged(nameof(HasPreset));
+		if (_advancedSettingsExpanded is null)
+		{
+			OnPropertyChanged(nameof(AdvancedSettingsExpanded));
+		}
 		OnPropertyChanged(nameof(PresetOptionEnabled));
 		OnPropertyChanged(nameof(PresetOptionLabel));
 		RaiseChanged();
