@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-18
+
+### Added
+
+- Run **Antigravity CLI (agy)** in a project or ROOT. Pact saves the
+  conversation ID on exit and resumes each tab independently. Tabs show the
+  current action and how many background agents are still working.
+- Choose Agy as a reviewer, select a model from the installed CLI and track
+  usage limits by model family. Pact handles the folder trust prompt for
+  reviewer sessions only.
+- Manage Agy skills and native MCP servers in the catalogs, including
+  folder-specific rules. With agent control enabled, Pact allows its built-in
+  MCP tools for the session and preserves your saved Agy permissions.
+  An explicit `--settings` option takes precedence.
+- Use **Transfer to another agent…** to copy a conversation between Agy,
+  Claude and Codex. Both tabs keep their own history, file links and Pact
+  connection. Agy transfers use the default local CLI project and have been
+  tested with Antigravity CLI 1.6.0.
+
 ## [0.3.0] - 2026-12-16
 
 ### Added
