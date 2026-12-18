@@ -11,7 +11,9 @@
     }
   ],
   "licenseReferences": {
+    "Apache-2.0": "https://licenses.nuget.org/Apache-2.0",
     "BSD-2-Clause": "https://licenses.nuget.org/BSD-2-Clause",
+    "BSD-3-Clause": "https://licenses.nuget.org/BSD-3-Clause",
     "MIT": "https://licenses.nuget.org/MIT"
   },
   "packageOverrides": [

@@ -4,6 +4,11 @@
     <ProjectReference Include="..\Pact.Core\Pact.Core.csproj" />
     <PackageReference Include="YamlDotNet" />
     <PackageReference Include="Tomlyn" />
+    <PackageReference Include="Microsoft.Data.Sqlite.Core" />
+    <PackageReference Include="SQLitePCLRaw.bundle_winsqlite3" />
+    <PackageReference Include="Google.Protobuf" />
+    <PackageReference Include="Grpc.Tools" PrivateAssets="all" />
+    <Protobuf Include="Sessions/AgyHistory.proto" GrpcServices="None" Access="Internal" />
     <InternalsVisibleTo Include="Pact.Presentation.Tests" />
     <InternalsVisibleTo Include="Pact.Infrastructure.Tests" />
   </ItemGroup>

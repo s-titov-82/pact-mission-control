@@ -35,49 +35,57 @@ public sealed partial class ConversationTransfer : IDisposable
 	/// <summary>Only direct CLI profiles have a verifiable history location.</summary>
 	public static bool Supports(AgentProfileRecord profile) =>
 		profile is not null && SkillActivationService.MatchesNativeExecutable(profile)
+		&& (profile.Kind != AgentKind.Agy || string.IsNullOrWhiteSpace(profile.NativeConfigDirectory)
+			&& !UnsupportedAgyScope().IsMatch(profile.CommandTemplate)
+			&& !UnsupportedAgyScope().IsMatch(profile.ResumeCommandTemplate ?? ""))
 		&& (string.IsNullOrWhiteSpace(profile.NativeConfigDirectory) || Path.IsPathFullyQualified(profile.NativeConfigDirectory));
 
 	/// <summary>Reads a stable snapshot and publishes it under a new ID. A live process takes precedence over a previously saved ID.</summary>
 	public static ConversationTransfer Copy(AgentProfileRecord source, AgentProfileRecord target, string workingDirectory,
-		int? processId, Guid? savedId, CancellationToken cancellationToken)
+		int? processId, Guid? savedId, CancellationToken cancellationToken) =>
+		CopyLocal(source, target, workingDirectory, processId, savedId, null, cancellationToken);
+
+	/// <summary>Copies using the supplied local Antigravity data directory, or the current user's CLI home when omitted.</summary>
+	public static ConversationTransfer CopyLocal(AgentProfileRecord source, AgentProfileRecord target, string workingDirectory,
+		int? processId, Guid? savedId, string? agyHome, CancellationToken cancellationToken)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 		ArgumentNullException.ThrowIfNull(target);
 		if (!Supports(source) || !Supports(target))
 		{
-			throw new InvalidOperationException("Transfer requires native Codex or Claude profiles.");
+			throw new InvalidOperationException("Transfer requires local Codex, Claude or Antigravity CLI profiles.");
 		}
 
-		var home = ProfileHome(source);
+		cancellationToken.ThrowIfCancellationRequested();
+		agyHome ??= Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".gemini", "antigravity-cli");
+		var home = source.Kind == AgentKind.Agy ? agyHome : ProfileHome(source);
 		var id = processId is int pid ? LiveConversation.Find(source.Kind, home, pid) : savedId
 			?? throw new InvalidOperationException("This session has no saved conversation ID.");
-		var path = source.Kind == AgentKind.Claude
-			? Path.Combine(ClaudeProject(home, workingDirectory), $"{id}.jsonl")
-			: FindCodexLog(home, id) ?? throw new FileNotFoundException($"Cannot find Codex conversation {id}.");
+		var messages = source.Kind == AgentKind.Agy
+			? AgyConversation.Read(Path.Combine(home, "conversations", $"{id}.db"), id, cancellationToken)
+			: ReadJson(source.Kind, home, workingDirectory, id, cancellationToken);
 
 		var now = DateTimeOffset.Now;
 		var newId = Guid.CreateVersion7();
-		var destination = ProfileHome(target);
-		var folder = target.Kind == AgentKind.Claude
-			? ClaudeProject(destination, workingDirectory)
-			: Path.Combine(destination, "sessions", now.ToString("yyyy/MM/dd", System.Globalization.CultureInfo.InvariantCulture));
-		var name = target.Kind == AgentKind.Claude
-			? $"{newId}.jsonl"
-			: FormattableString.Invariant($"rollout-{now:yyyy-MM-ddTHH-mm-ss}-{newId}.jsonl");
+		var (folder, name) = target.Kind switch
+		{
+			AgentKind.Agy => (Path.Combine(agyHome, "conversations"), $"{newId}.db"),
+			AgentKind.Claude => (ClaudeProject(ProfileHome(target), workingDirectory), $"{newId}.jsonl"),
+			_ => (Path.Combine(ProfileHome(target), "sessions", now.ToString("yyyy/MM/dd", System.Globalization.CultureInfo.InvariantCulture)),
+				FormattableString.Invariant($"rollout-{now:yyyy-MM-ddTHH-mm-ss}-{newId}.jsonl"))
+		};
 		Directory.CreateDirectory(folder);
 		var temporary = Path.Combine(folder, name + ".tmp");
+		File.Open(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None).Dispose();
 		try
 		{
-			using (var input = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-			using (var output = new StreamWriter(File.Open(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None)))
+			if (target.Kind == AgentKind.Agy)
 			{
-				var length = input.Length;
-				using var reader = new StreamReader(input);
-				var messages = ConversationHistory.Read(reader, source.Kind, cancellationToken);
-				if (length != input.Length)
-				{
-					throw new IOException("The conversation changed while reading. Wait for the agent to finish and retry.");
-				}
+				AgyConversation.Write(temporary, messages, workingDirectory, newId, cancellationToken);
+			}
+			else
+			{
+				using var output = new StreamWriter(File.Open(temporary, FileMode.Open, FileAccess.Write, FileShare.None));
 				ConversationHistory.Write(output, messages, target.Kind, workingDirectory, newId, cancellationToken);
 			}
 
@@ -91,6 +99,22 @@ public sealed partial class ConversationTransfer : IDisposable
 			File.Delete(temporary);
 		}
 	}
+
+	private static List<ConversationHistory.Message> ReadJson(AgentKind kind, string home, string directory, Guid id, CancellationToken token)
+	{
+		var path = kind == AgentKind.Claude
+			? Path.Combine(ClaudeProject(home, directory), $"{id}.jsonl")
+			: FindCodexLog(home, id) ?? throw new FileNotFoundException($"Cannot find Codex conversation {id}.");
+		using var input = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+		var length = input.Length;
+		using var reader = new StreamReader(input);
+		var messages = ConversationHistory.Read(reader, kind, token);
+		return length == input.Length ? messages
+			: throw new IOException("The conversation changed while reading. Wait for the agent to finish and retry.");
+	}
+
+	[GeneratedRegex("""(?:^|\s)["']?--?(?:remote-agent|project|new-project)(?:["']|\s|=|$)""")]
+	private static partial Regex UnsupportedAgyScope();
 
 	internal static string? FindCodexLog(string home, Guid id) =>
 		Directory.EnumerateFiles(Path.Combine(home, "sessions"), $"rollout-*-{id}.jsonl", SearchOption.AllDirectories)

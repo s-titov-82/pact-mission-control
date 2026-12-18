@@ -1371,7 +1371,9 @@ public sealed class AvaloniaMainShellControllerTests
 		{
 			NativeConfigDirectory = Path.Combine(fixture.Root, "target")
 		};
-		fixture.ViewModel.ReplaceShellProfiles([codex, claude, claude with { Id = "missing", ResumeCommandTemplate = null }]);
+		AgentProfileRecord agy = new("agy", AgentKind.Agy, "Agy", "agy", "agy --continue", "pwsh");
+		fixture.ViewModel.ReplaceShellProfiles([codex, claude, agy, claude with { Id = "missing", ResumeCommandTemplate = null },
+			agy with { Id = "fixed", ResumeCommandTemplate = "agy --conversation abc" }]);
 		var original = Guid.NewGuid();
 		var folder = Directory.CreateDirectory(Path.Combine(codex.NativeConfigDirectory, "sessions", "2026"));
 		var log = Path.Combine(folder.FullName, $"rollout-test-{original}.jsonl");
@@ -1384,7 +1386,7 @@ public sealed class AvaloniaMainShellControllerTests
 		var source = await fixture.ViewModel.CreateSessionAsync("original", workspace.Id, codex.Kind, codex.DisplayName,
 			fixture.Root, codex.CommandTemplate, $"codex resume {original}", token, launchProfile: codex, fileLinks: [file]);
 		await fixture.Controller.SelectSessionAsync(source, startIfNeeded: false, cancellationToken: token);
-		fixture.Controller.TransferTargets(source).ShouldHaveSingleItem().ShouldBe(claude);
+		fixture.Controller.TransferTargets(source).ShouldBe([claude, agy]);
 
 		await fixture.Controller.TransferSessionAsync(source, claude, token);
 

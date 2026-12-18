@@ -465,6 +465,19 @@
         "resolved": "3.119.4",
         "contentHash": "XOpbx/4CReO2wYsq2s6rbvdauc6dntG4Zv499sHGTJ87bwZaFXszFkwql3+FIZMc8kUPeaj3Mx2ezIJmo8a1Kg=="
       },
+      "SQLitePCLRaw.core": {
+        "type": "Transitive",
+        "resolved": "2.1.13",
+        "contentHash": "2joofoinuHBFs0nMX3nKuXgxpXryRkCOdM2Ua6HBqQLLy6IW+5f28ZI+HAvMyF8vG7XfNz/lwfBfE6V4juru8Q=="
+      },
+      "SQLitePCLRaw.provider.winsqlite3": {
+        "type": "Transitive",
+        "resolved": "2.1.11",
+        "contentHash": "UpH9v68yuLAN3nvXB96s6GE3/tQhG1WnXenNJL/HulgfJAQ5S6ZT6BUy/sDFo5WpqaS0npBbW1z6szWlu6a4Xg==",
+        "dependencies": {
+          "SQLitePCLRaw.core": "2.1.11"
+        }
+      },
       "Svg.Controls.Avalonia": {
         "type": "Transitive",
         "resolved": "12.0.0.1",
@@ -551,9 +564,9 @@
           "Microsoft.Extensions.DependencyInjection": "[10.0.0, )",
           "Microsoft.Extensions.Http": "[10.0.0, )",
           "Microsoft.Web.WebView2": "[1.0.4078.44, )",
-          "Pact.Core": "[0.1.16, )",
-          "Pact.Infrastructure": "[0.1.16, )",
-          "Pact.Presentation": "[0.1.16, )"
+          "Pact.Core": "[0.3.0, )",
+          "Pact.Infrastructure": "[0.3.0, )",
+          "Pact.Presentation": "[0.3.0, )"
         }
       },
       "pact.core": {
@@ -562,7 +575,10 @@
       "pact.infrastructure": {
         "type": "Project",
         "dependencies": {
-          "Pact.Core": "[0.1.16, )",
+          "Google.Protobuf": "[3.33.5, )",
+          "Microsoft.Data.Sqlite.Core": "[10.0.15, )",
+          "Pact.Core": "[0.3.0, )",
+          "SQLitePCLRaw.bundle_winsqlite3": "[2.1.11, )",
           "Tomlyn": "[0.19.0, )",
           "YamlDotNet": "[16.3.0, )"
         }
@@ -572,8 +588,8 @@
         "dependencies": {
           "CommunityToolkit.Mvvm": "[8.4.2, )",
           "Microsoft.Extensions.DependencyInjection.Abstractions": "[10.0.0, )",
-          "Pact.Core": "[0.1.16, )",
-          "Pact.Infrastructure": "[0.1.16, )"
+          "Pact.Core": "[0.3.0, )",
+          "Pact.Infrastructure": "[0.3.0, )"
         }
       },
       "Avalonia": {
@@ -664,6 +680,12 @@
           "System.Drawing.Common": "4.7.0"
         }
       },
+      "Google.Protobuf": {
+        "type": "CentralTransitive",
+        "requested": "[3.33.5, )",
+        "resolved": "3.33.5",
+        "contentHash": "XEzLpCTosZb5I6eGSPn7rAES0VfkJkn3Cqydh0W39POdZwkdhPhOmAROTFJF9g0ardst4ulNXRm/q/iXwNu+Qw=="
+      },
       "Markdown.Avalonia": {
         "type": "CentralTransitive",
         "requested": "[12.0.2, )",
@@ -674,6 +696,15 @@
           "Markdown.Avalonia.Svg": "12.0.2",
           "Markdown.Avalonia.SyntaxHigh": "12.0.2",
           "Markdown.Avalonia.Tight": "12.0.2"
+        }
+      },
+      "Microsoft.Data.Sqlite.Core": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.15, )",
+        "resolved": "10.0.15",
+        "contentHash": "mjDz/zleAF78J1KRN9FludN2bzbsMWoXYSLVcawADle7RBhZYpFZYivGRvbvlH/RtXT/gjO0yhG99tzdFiET+A==",
+        "dependencies": {
+          "SQLitePCLRaw.core": "2.1.13"
         }
       },
       "Microsoft.Extensions.DependencyInjection": {
@@ -710,6 +741,15 @@
         "requested": "[1.0.4078.44, )",
         "resolved": "1.0.4078.44",
         "contentHash": "TQkHa/aOHUqFHnJIJ/2ZmJ4nLcQJi0Pc0rj9BAs7SP5sT/KtVtb8jFp9uqQL6cKzCRSrwjS/wEPA43NWUOzU+A=="
+      },
+      "SQLitePCLRaw.bundle_winsqlite3": {
+        "type": "CentralTransitive",
+        "requested": "[2.1.11, )",
+        "resolved": "2.1.11",
+        "contentHash": "kQ3Jo6XqPYYyjlgVh8KVGAFUfYsnyrrC8WvCYO33Coz0S2y1y1B8et8HCRmy7nt8rN+IA9XoaQz7QjI1PvXSAw==",
+        "dependencies": {
+          "SQLitePCLRaw.provider.winsqlite3": "2.1.11"
+        }
       },
       "System.Drawing.Common": {
         "type": "CentralTransitive",

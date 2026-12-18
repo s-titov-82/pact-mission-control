@@ -1,6 +1,7 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 $script:PactSupportedLicenseExpressions = @(
+	"Apache-2.0",
 	"BSD-2-Clause",
 	"BSD-3-Clause",
 	"LicenseRef-Microsoft-Windows-SDK",

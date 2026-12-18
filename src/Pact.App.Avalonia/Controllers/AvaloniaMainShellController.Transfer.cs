@@ -9,6 +9,7 @@ namespace Pact.App.Avalonia.Controllers;
 internal sealed partial class AvaloniaMainShellController
 {
 	private bool _transferInProgress;
+	internal string? AgyConversationHome { get; init; }
 
 	private static AgentProfileRecord SourceProfile(SessionRecord session) =>
 		new(session.LaunchProfileId ?? "", session.Kind, session.Title, session.LaunchCommand, session.ResumeCommand, "")
@@ -31,7 +32,7 @@ internal sealed partial class AvaloniaMainShellController
 				: source.Kind == target.Kind && source.CommandTemplate == target.CommandTemplate
 					&& string.IsNullOrWhiteSpace(target.NativeConfigDirectory);
 			if (!current && ConversationTransfer.Supports(target)
-				&& AgentResumeCommandExtractor.IsGenericResumeCommand(target.ResumeCommandTemplate)
+				&& AgentResumeCommandExtractor.IsGenericResumeCommand(target.ResumeCommandTemplate, target.Kind)
 				&& ConversationTransfer.Supports(target with { CommandTemplate = target.ResumeCommandTemplate! }))
 			{
 				yield return target;
@@ -70,8 +71,8 @@ internal sealed partial class AvaloniaMainShellController
 			var pid = controller?.ProcessId;
 			Guid? saved = Guid.TryParse(AgentResumeCommandExtractor.TryGetResumeId(record.ResumeCommand), out var id) ? id : null;
 			await ReportStatusAsync($"Copying conversation to {target.DisplayName}…");
-			using var conversation = await Task.Run(() => ConversationTransfer.Copy(
-				SourceProfile(record), target, record.WorkingDirectory, pid, saved, token), token);
+			using var conversation = await Task.Run(() => ConversationTransfer.CopyLocal(
+				SourceProfile(record), target, record.WorkingDirectory, pid, saved, AgyConversationHome, token), token);
 			ThrowIfRejectingInput();
 			if (!ReferenceEquals(CurrentAgentFiles?.Session, source) || !TransferTargets(source).Contains(target))
 			{
@@ -79,7 +80,7 @@ internal sealed partial class AvaloniaMainShellController
 				return;
 			}
 
-			var resume = AgentResumeCommandExtractor.SetResumeCommandId(target.ResumeCommandTemplate, conversation.Id.ToString());
+			var resume = AgentResumeCommandExtractor.SetResumeCommandId(target.ResumeCommandTemplate, conversation.Id.ToString(), target.Kind);
 			var session = workspace is null
 				? await ViewModel.CreateRootSessionAsync(target.Kind, target.DisplayName, record.WorkingDirectory,
 					target.CommandTemplate, resume, token, target, record.FileLinks)

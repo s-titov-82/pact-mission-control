@@ -12,9 +12,13 @@ internal static partial class LiveConversation
 	{
 		var processes = new ProcessTreeSnapshotReader().Read(processId).ProcessorTimes.Keys.ToHashSet();
 		processes.Add(processId);
-		var matches = kind == AgentKind.Claude
-			? ClaudeSessions(home, processes)
-			: CodexSessions(home, processes);
+		var matches = kind switch
+		{
+			AgentKind.Claude => ClaudeSessions(home, processes),
+			AgentKind.Codex => LockedSessions(home, processes, "thread-writer-locks").Where(id => IsUserThread(home, id)),
+			AgentKind.Agy => LockedSessions(home, processes, "presence"),
+			_ => throw new InvalidOperationException("Unsupported conversation profile.")
+		};
 		var ids = matches.Distinct().Take(2).ToArray();
 		return ids.Length == 1
 			? ids[0]
@@ -40,13 +44,17 @@ internal static partial class LiveConversation
 		}
 	}
 
-	private static IEnumerable<Guid> CodexSessions(string home, HashSet<int> processes)
+	private static IEnumerable<Guid> LockedSessions(string home, HashSet<int> processes, string directory)
 	{
-		var folder = Path.Combine(home, "thread-writer-locks");
+		var folder = Path.Combine(home, directory);
+		if (!Directory.Exists(folder))
+		{
+			yield break;
+		}
 		foreach (var path in Directory.EnumerateFiles(folder, "*.lock"))
 		{
 			if (Guid.TryParseExact(Path.GetFileNameWithoutExtension(path), "D", out var id)
-				&& HasWriter(path, processes) && IsUserThread(home, id))
+				&& HasWriter(path, processes))
 			{
 				yield return id;
 			}
@@ -93,7 +101,8 @@ internal static partial class LiveConversation
 				}
 			}
 		}
-		catch (FileNotFoundException)
+		catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException
+			|| (ex is UnauthorizedAccessException or IOException && !File.Exists(path)))
 		{
 			// A different thread closed while we enumerated the directory.
 		}

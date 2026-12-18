@@ -242,6 +242,9 @@ public sealed class RightActionsPanelHeadlessTests
 			panel.TransferSessionRequested += (_, sender) => anchor = sender;
 			button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 			anchor.ShouldBeSameAs(button);
+			using var agy = FilesForAgent(Pact.Core.Agents.AgentKind.Agy, []);
+			panel.AgentFiles = agy;
+			button.IsVisible.ShouldBeTrue();
 			panel.AgentFiles = null;
 			button.IsVisible.ShouldBeFalse();
 		});
@@ -306,11 +309,13 @@ public sealed class RightActionsPanelHeadlessTests
 		}
 	}
 
-	private static AgentFilesViewModel AgentFiles(params string[] paths)
+	private static AgentFilesViewModel AgentFiles(params string[] paths) => FilesForAgent(Pact.Core.Agents.AgentKind.Claude, paths);
+
+	private static AgentFilesViewModel FilesForAgent(Pact.Core.Agents.AgentKind kind, string[] paths)
 	{
 		var at = DateTimeOffset.UtcNow;
 		SessionViewModel session = new(new SessionRecord(
-			"s1", Pact.Core.Agents.AgentKind.Claude, "Claude", @"D:\proj", "claude", null, SessionStatus.Stopped, at, at)
+			"s1", kind, kind.ToString(), @"D:\proj", kind.ToString().ToLowerInvariant(), null, SessionStatus.Stopped, at, at)
 		{
 			FileLinks = [.. paths.Select(path => new AgentFileLink(path, null, at))]
 		});

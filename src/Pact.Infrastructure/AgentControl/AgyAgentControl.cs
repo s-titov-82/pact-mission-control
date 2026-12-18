@@ -99,7 +99,7 @@ public static class AgyAgentControl
 		}
 		if (index + 1 == args.Count)
 		{
-			reportDiagnostic("Antigravity --settings has no value. Review tools may need manual approval.");
+			reportDiagnostic("Antigravity --settings has no value. Pact tools may need manual approval.");
 			args.RemoveAt(index);
 			return injection with { Arguments = args };
 		}
@@ -141,7 +141,7 @@ public static class AgyAgentControl
 		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
 		{
 			// Leave Agy in control of its permissions if the saved rules cannot be read.
-			reportDiagnostic("Could not merge Antigravity permissions. Review tools may need manual approval.");
+			reportDiagnostic("Could not merge Antigravity permissions. Pact tools may need manual approval.");
 			args.RemoveRange(index, 2);
 		}
 		return injection with { Arguments = args };

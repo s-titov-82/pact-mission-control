@@ -6,6 +6,17 @@ namespace Pact.Presentation.Tests.Services;
 public sealed class AgentResumeCommandExtractorTests
 {
 	[Test]
+	public void Transfer_targets_only_generic_qualified_agy_commands()
+	{
+		AgentResumeCommandExtractor.IsGenericResumeCommand("agy -c", AgentKind.Agy).ShouldBeTrue();
+		AgentResumeCommandExtractor.IsGenericResumeCommand("agy --resume", AgentKind.Agy).ShouldBeFalse();
+		AgentResumeCommandExtractor.IsGenericResumeCommand("agy --conversation=123", AgentKind.Agy).ShouldBeFalse();
+		AgentResumeCommandExtractor.IsGenericResumeCommand("codex -c", AgentKind.Codex).ShouldBeFalse();
+		AgentResumeCommandExtractor.SetResumeCommandId("agy --mode plan --continue", "123", AgentKind.Agy)
+			.ShouldBe("agy --mode plan --conversation 123");
+	}
+
+	[Test]
 	public void Agy_reads_the_last_complete_exit_command_from_repainted_output()
 	{
 		const string command = "agy --conversation=f94ff02a-d8c8-458b-9360-9a8f5d886161";

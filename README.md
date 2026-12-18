@@ -155,6 +155,13 @@ empty prompt and captures the conversation ID. A manual `/exit` also works.
 Each tab then resumes with `agy --conversation <id>`.
 Until Pact captures an ID, the preset uses `agy --continue`, which can open
 the same conversation in two tabs sharing a directory. Use `/resume` to choose another.
+
+Choose **Transfer to another agent…** in the right panel to copy the dialogue
+and file links between local Agy, Claude and Codex profiles. The new tab has
+its own conversation ID and, when agent control is enabled, its own Pact
+token. The original stays available. Agy transfer uses the default local CLI
+project (tested with 1.6.0). External media references cannot be copied.
+
 With agent control enabled, open `/mcp` to check the Pact connection. To add
 Antigravity to an existing reviewer list, choose **Settings → Reviews → Reviewers**
 and add an **Agy** profile. New installations include the reviewer ID `agy`.
@@ -170,9 +177,9 @@ can be edited in the catalog with a preview. The temporary MCP file under
 `Temp/Session` can contain the session's bearer token and resolved credentials
 for selected third-party servers. Keep the data root private. Pact revokes its
 own token and removes the file when the session stops.
-At launch and resume, Pact adds session-only permission for the three review
-tools to Agy's saved allow list. If your
-command already supplies `--settings`, Pact keeps it and leaves approvals to you.
+At launch and resume, Pact combines Agy's saved allow list with `mcp(pact/*)`
+for this session. This allows all tools on the built-in Pact MCP server.
+If your command already supplies `--settings`, Pact keeps it and leaves approvals to you.
 
 ## Pact guidance inside agent sessions
 

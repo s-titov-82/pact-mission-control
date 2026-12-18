@@ -1,0 +1,50 @@
+syntax = "proto3";
+option csharp_namespace = "Pact.Infrastructure.Sessions.Agy";
+import "google/protobuf/timestamp.proto";
+
+// Local Antigravity CLI 1.6 step_format 0. Only dialogue and fresh workspace
+// metadata are written. Never reserialize an imported step with unknown fields.
+message Step {
+  int32 type = 1;
+  int32 status = 4;
+  Metadata metadata = 5;
+  UserInput user_input = 19;
+  PlannerResponse planner_response = 20;
+}
+message Metadata {
+  google.protobuf.Timestamp created_at = 1;
+  int32 source = 3;
+  google.protobuf.Timestamp completed_at = 8;
+  string execution_id = 12;
+  Origin source_trajectory_step_info = 20;
+}
+message Origin {
+  string trajectory_id = 1;
+  int32 step_index = 2;
+  string cascade_id = 4;
+}
+message UserInput {
+  string user_response = 2;
+  repeated Item items = 3;
+  repeated Image images = 5;
+  repeated Media media = 9;
+  string client_message_id = 19;
+}
+message Item { string text = 1; }
+message Image { string base64_data = 1; string mime_type = 2; }
+message Media { string mime_type = 1; bytes inline_data = 2; }
+message PlannerResponse {
+  string response = 1;
+  string message_id = 6;
+  string modified_response = 8;
+  int32 stop_reason = 12;
+}
+message Workspace { string workspace_folder_absolute_uri = 1; }
+message TrajectoryMetadata {
+  repeated Workspace workspaces = 1;
+  google.protobuf.Timestamp created_at = 2;
+  string initialization_state_id = 3;
+  string root_conversation_id = 6;
+  repeated string workspace_uris = 7;
+  string project_id = 18;
+}

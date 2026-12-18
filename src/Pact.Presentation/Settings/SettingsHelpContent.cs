@@ -81,7 +81,7 @@ public static class SettingsHelpContent
 
         For Antigravity CLI (Agy), Pact saves the conversation ID printed by /exit and resumes that tab with "agy --conversation <id>". Until an ID is available, "agy --continue" opens the latest conversation in the working directory. Select a different one with /resume inside the terminal.
 
-        With agent control enabled, Pact adds a temporary workspace containing this session's MCP token. Open /mcp in Agy to check the connection. Pact requests automatic approval for its three review tools only. If your command includes --settings, your settings take precedence and Agy may ask for approval.
+        With agent control enabled, Pact adds a temporary workspace containing this session's MCP token. Open /mcp in Agy to check the connection. Pact requests automatic approval for all tools on its built-in MCP server for this session. If your command includes --settings, your settings take precedence and Agy may ask for approval.
 
         Pact preserves the selected profile command and appends session-scoped guidance for Codex and Claude. Claude receives it through inline --append-system-prompt; Codex receives an invocation-level developer_instructions value, which overrides any value for the same key inherited from a selected Codex config profile.
 

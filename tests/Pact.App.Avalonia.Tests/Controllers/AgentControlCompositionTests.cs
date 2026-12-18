@@ -26,6 +26,57 @@ namespace Pact.App.Avalonia.Tests.Controllers;
 public sealed class AgentControlCompositionTests
 {
 	[Test]
+	public async Task Agy_transfer_opens_an_independent_conversation_with_file_links_and_two_active_tokens()
+	{
+		string? directory = null;
+		await using CompositionFixture fixture = new(false, (command, args) =>
+		{
+			if (args is ["--add-dir", var path, ..])
+			{
+				directory = path;
+			}
+			return Task.FromResult<string?>(command);
+		});
+		fixture.NextBackend = new FakeTerminalBackend { ProcessId = Environment.ProcessId };
+		await fixture.InitializeAsync();
+		var source = fixture.ViewModel.SelectedSession!;
+		var home = source.Record.WorkingDirectory;
+		var link = new AgentFileLink(Path.Combine(home, "report.md"), "Report", DateTimeOffset.UtcNow);
+		source.UpdateRecord(source.Record with { NativeConfigDirectory = home, FileLinks = [link] });
+		var id = Guid.NewGuid();
+		var locks = Directory.CreateDirectory(Path.Combine(home, "thread-writer-locks"));
+		using var handle = File.Open(Path.Combine(locks.FullName, $"{id}.lock"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.ReadWrite);
+		var sessions = Directory.CreateDirectory(Path.Combine(home, "sessions"));
+		var log = Path.Combine(sessions.FullName, $"rollout-test-{id}.jsonl");
+		File.WriteAllText(log, """
+			{"type":"session_meta","payload":{"source":"cli"}}
+			{"type":"event_msg","timestamp":"2026-03-01T10:00:00Z","payload":{"type":"user_message","message":"PactQuestionMarker"}}
+			""");
+		var agy = SettingsFileStore.CreateDefaultShellProfiles().Single(item => item.Kind == AgentKind.Agy);
+		fixture.ViewModel.ReplaceShellProfiles([agy]);
+		var previous = fixture.TokenOf(source.Record.Id);
+		var backend = fixture.Backends.Last();
+		backend.EmitOutput("Ready");
+		await backend.FirstOutputProcessed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+		fixture.Host.RaiseScreenSnapshotReceived(source.Record.Id, "\n──────────────────────────────\n❯", stable: true);
+		await fixture.Controller.GetEventTasks().WaitForIdleAsync();
+		await fixture.Controller.TransferSessionAsync(source, agy);
+		var copy = fixture.ViewModel.SelectedSession!;
+		copy.Record.Kind.ShouldBe(AgentKind.Agy);
+		var newId = Guid.Parse(Pact.Presentation.Services.AgentResumeCommandExtractor.TryGetResumeId(copy.Record.ResumeCommand)!);
+		newId.ShouldNotBe(id);
+		var database = Path.Combine(fixture.Paths.RootDirectory, "antigravity-cli", "conversations", $"{newId}.db");
+		File.Exists(database).ShouldBeTrue();
+		copy.Record.FileLinks.ShouldHaveSingleItem().ShouldBe(link);
+		source.Record.FileLinks.ShouldHaveSingleItem().ShouldBe(link);
+		var current = AgyToken(directory.ShouldNotBeNull());
+		current.ShouldNotBe(previous);
+		(await fixture.PostInitializeAsync(previous)).ShouldBe(HttpStatusCode.OK);
+		(await fixture.PostInitializeAsync(current)).ShouldBe(HttpStatusCode.OK);
+		fixture.Backends.Last().LastStartOptions!.CommandLine.ShouldContain($"--conversation {newId}");
+	}
+
+	[Test]
 	public async Task Project_link_tools_use_the_token_owner_and_do_not_open_or_select_web_tabs()
 	{
 		await using CompositionFixture fixture = new(twoProjects: true);

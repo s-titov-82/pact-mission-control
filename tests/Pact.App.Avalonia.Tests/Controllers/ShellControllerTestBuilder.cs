@@ -167,7 +167,10 @@ internal sealed class ShellControllerTestBuilder : IAsyncDisposable
 			FreePort(),
 			_processTreeSnapshotReader,
 			_webProcessMetricsSnapshotReader,
-			includeOrchestrator: includeOrchestrator);
+			includeOrchestrator: includeOrchestrator)
+		{
+			AgyConversationHome = Path.Combine(_appPaths.RootDirectory, "antigravity-cli")
+		};
 		if (_webPageHostFactory is null)
 		{
 			controller.WebPageHostFactory = null;

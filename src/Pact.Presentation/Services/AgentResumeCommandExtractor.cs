@@ -148,13 +148,18 @@ public static partial class AgentResumeCommandExtractor
 	/// <c>--last</c> or an interactive picker. Such a command stays valid after the stored id is
 	/// cleared.
 	/// </summary>
-	public static bool IsGenericResumeCommand(string? command)
+	public static bool IsGenericResumeCommand(string? command, AgentKind? kind = null)
 	{
 		if (string.IsNullOrWhiteSpace(command))
 		{
 			return false;
 		}
 
+		if (kind == AgentKind.Agy)
+		{
+			var match = AgyResumeCommandRegex().Match(command.Trim());
+			return match.Success && !match.Groups["id"].Success;
+		}
 		var tokens = Tokenize(command);
 		return tokens.Length >= 2 && IsResumeMarker(tokens[^1]);
 	}

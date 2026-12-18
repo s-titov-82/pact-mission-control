@@ -112,6 +112,15 @@ and elapsed time, excluding the animated glyph and earlier tool summaries.
 When the main prompt is idle, each active `● Agent(...)` row in the panel
 below the composer keeps the tab busy. Count wrapped rows only once and
 give foreground actions and selection prompts priority over this count.
+Conversation transfer uses the local Agy CLI's `presence/<id>.lock` held by
+the terminal process tree. An ambiguous live session cannot fall back to
+a saved ID. Read completed dialogue from `conversations/<id>.db` with a
+read-only SQLite snapshot. CLI 1.6.0 requires SQLite user version 1 for
+resume. The Protobuf subset in `Sessions/AgyHistory.proto` intentionally
+omits thinking, tool calls, settings and credentials. Publish the new file
+under its own ID and let Agy maintain the shared index. Verify schema changes
+by opening a synthetic conversation with the installed CLI via ConPTY.
+
 The host sends LF for both Shift+Enter and Ctrl+Enter. For Agy, AgentKeyEncoder
 maps this standalone key to CSI 13;2u so the composer inserts a newline.
 On graceful stop and current-conversation restart, capture the complete UUID
@@ -250,7 +259,7 @@ Agy gives global names priority over both workspaces. Mapping **Off** for a
 global name adds `mcp(name/*)` to the session deny list. Preserve the existing
 CLI deny list because Agy replaces that array. This blocks calls and can leave
 the process running. Agy also replaces the allow list. At every launch and
-resume, merge the three Pact review grants with the current `permissions.allow`
+resume, merge the session-only grant `mcp(pact/*)` with the current `permissions.allow`
 from `~/.gemini/antigravity-cli/settings.json`. Keep user rules in the temporary
 session settings file and out of the command line.
 For project-only names launched from the project root, the extra workspace
@@ -271,9 +280,9 @@ Its `.agents/mcp_config.json` contains `serverUrl` and the literal bearer
 header because Agy does not substitute environment variables there. The
 launcher removes the file after revoking the token. Never copy it to a
 retained directory or log it. The workspace's `AGENTS.md` points to published
-guidance. The launch-scoped `--settings` allow list covers only
-`pact_request_review`, `pact_get_review_turn` and `pact_submit_review_turn`.
-When the command already specifies settings, leave them in control.
+guidance. The session-only `mcp(pact/*)` rule allows all tools on the built-in
+Pact MCP server. If the command supplies `--settings` or `-settings`, keep
+those settings and omit the automatic grant.
 
 `Settings/agent-control.json` owns the fixed loopback port and an `enabled`
 switch; a missing or unreadable file keeps the connection on.

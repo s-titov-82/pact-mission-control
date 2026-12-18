@@ -43,9 +43,11 @@ Each release derives its exact package list from the published
 SPDX 2.2 document. The release validator rejects extra packages, missing
 packages, and unresolved package licenses.
 
-Automatically parsed MIT-expression packages link to the official NuGet license
-reference in that index. Package-specific evidence is included locally when the
-package metadata uses a license file or legacy URL:
+The index links to official NuGet references for Apache-2.0, BSD-2-Clause,
+BSD-3-Clause and MIT license expressions. These include SQLitePCLRaw
+(Apache-2.0), Google.Protobuf (BSD-3-Clause) and Microsoft.Data.Sqlite.Core
+(MIT). The following packages include local evidence for license files or
+legacy URLs.
 
 - `Avalonia.Angle.Windows.Natives` — BSD-3-Clause;
 - `HtmlAgilityPack` — MIT;

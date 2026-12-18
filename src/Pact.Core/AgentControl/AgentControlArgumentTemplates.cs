@@ -16,8 +16,8 @@ namespace Pact.Core.AgentControl;
 /// </remarks>
 public static class AgentControlArgumentTemplates
 {
-	private const string AgyReviewSettings = """
-		{"permissions":{"allow":["mcp(pact/pact_request_review)","mcp(pact/pact_get_review_turn)","mcp(pact/pact_submit_review_turn)"]}}
+	private const string AgySessionSettings = """
+		{"permissions":{"allow":["mcp(pact/*)"]}}
 		""";
 
 	/// <summary>
@@ -36,7 +36,7 @@ public static class AgentControlArgumentTemplates
 		AgentKind.Agy => commandLine?.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries)
 			.Any(arg => arg.Trim('"', '\'').Split('=', 2)[0] is "--settings" or "-settings") == true
 			? ["--add-dir", "{agyDirectory}"]
-			: ["--add-dir", "{agyDirectory}", "--settings", AgyReviewSettings],
+			: ["--add-dir", "{agyDirectory}", "--settings", AgySessionSettings],
 		AgentKind.Claude => ["--mcp-config", "{configPath}"],
 		AgentKind.Codex =>
 		[

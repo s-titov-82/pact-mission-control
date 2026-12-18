@@ -208,7 +208,7 @@ internal sealed partial class RightActionsPanel : UserControl
 
 	private void RefreshAgentFiles()
 	{
-		TransferSessionButton.IsVisible = AgentFiles?.Session.Record.Kind is AgentKind.Claude or AgentKind.Codex;
+		TransferSessionButton.IsVisible = AgentFiles?.Session.Record.Kind is AgentKind.Claude or AgentKind.Codex or AgentKind.Agy;
 		AgentFilesSection.IsVisible = AgentFiles?.HasItems == true;
 		AgentFilesList.ItemsSource = AgentFiles?.Items;
 	}

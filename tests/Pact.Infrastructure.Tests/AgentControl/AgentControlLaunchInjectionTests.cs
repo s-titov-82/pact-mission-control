@@ -61,7 +61,7 @@ public sealed class AgentControlLaunchInjectionTests
 			var settings = File.ReadAllText(launch.Arguments[3]);
 			var permissions = JsonNode.Parse(settings)!["permissions"]!;
 			permissions["allow"]!.AsArray().Select(rule => rule!.GetValue<string>()).ShouldBe(
-				[$"mcp({name}/*)", "mcp(pact/pact_request_review)", "mcp(pact/pact_get_review_turn)", "mcp(pact/pact_submit_review_turn)"]);
+				[$"mcp({name}/*)", "mcp(pact/pact_request_review)", "mcp(pact/*)"]);
 			permissions["deny"]![0]!.GetValue<string>().ShouldBe("mcp(blocked/*)");
 			permissions["ask"].ShouldBeNull();
 			settings.ShouldNotContain("private");
@@ -85,7 +85,7 @@ public sealed class AgentControlLaunchInjectionTests
 	}
 
 	[Test]
-	public void Agy_isolates_credentials_and_grants_only_the_review_protocol()
+	public void Agy_isolates_credentials_and_auto_approves_only_the_pact_server()
 	{
 		var template = AgentControlArgumentTemplates.For(AgentKind.Agy);
 		var endpoint = new Uri("http://127.0.0.1:5000/mcp/");
@@ -98,8 +98,7 @@ public sealed class AgentControlLaunchInjectionTests
 		workspace.ShouldNotBe(second.Arguments[1]);
 		first.Arguments[2].ShouldBe("--settings");
 		var allow = JsonNode.Parse(first.Arguments[3])!["permissions"]!["allow"]!.AsArray();
-		allow.Select(node => node!.GetValue<string>()).ShouldBe(
-			["mcp(pact/pact_request_review)", "mcp(pact/pact_get_review_turn)", "mcp(pact/pact_submit_review_turn)"]);
+		allow.Select(node => node!.GetValue<string>()).ShouldBe(["mcp(pact/*)"]);
 		string.Join(' ', first.Arguments).ShouldNotContain("token-1");
 		first.EnvironmentVariables.Values.ShouldNotContain("token-1");
 		var file = Path.Combine(workspace, ".agents", "mcp_config.json");
