@@ -163,7 +163,7 @@ internal sealed partial class SettingsWindow : Window, IDisposable
 		}
 
 		var profiles = launch.Items.OfType<ShellProfileItemViewModel>()
-			.Where(p => p.Kind is AgentKind.Claude or AgentKind.Codex)
+			.Where(p => p.Kind is AgentKind.Claude or AgentKind.Codex or AgentKind.Agy)
 			.Select(p => p.ToProfile()).ToArray();
 		var root = Directory.GetParent(Path.GetDirectoryName(launch.FilePath)!)!.FullName;
 		var selected = (_viewModel.ActiveSection as ProjectsSectionViewModel)?.SelectedItem?.RootPath;
@@ -254,6 +254,10 @@ internal sealed partial class SettingsWindow : Window, IDisposable
 		}
 		_previousSection = section;
 		RefreshActiveSection();
+		if (section is ReviewProfilesSectionViewModel reviewers)
+		{
+			RunEvent("reviewer-models", () => reviewers.RefreshAgyModelsAsync(_lifetimeCancellation.Token));
+		}
 	}
 
 	internal async Task<bool> TrySelectSectionAsync(SettingsSectionViewModelBase target)
@@ -499,6 +503,10 @@ internal sealed partial class SettingsWindow : Window, IDisposable
 		}
 
 		await section.ReloadAsync(CancellationToken.None);
+		if (section is ReviewProfilesSectionViewModel reviewers)
+		{
+			RunEvent("reviewer-models", () => reviewers.RefreshAgyModelsAsync(_lifetimeCancellation.Token));
+		}
 		RefreshActiveSection();
 	}
 

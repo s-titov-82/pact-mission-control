@@ -6,6 +6,9 @@ namespace Pact.Core.Terminal;
 /// </summary>
 public interface ITerminalBackend : IAsyncDisposable
 {
+	/// <summary>Whether the child is known to have exited, even if the terminal still holds the output pipe open.</summary>
+	bool HasChildExited => false;
+
 	/// <summary>
 	/// Launches the child process and attaches the pseudo-console.
 	/// </summary>

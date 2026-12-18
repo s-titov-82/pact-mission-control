@@ -35,8 +35,40 @@ public sealed class ConPtyTerminalBackend : ITerminalBackend
 	private IntPtr _threadHandle;
 	private int _processId;
 	private bool _started;
-	private bool _stopping;
+	private volatile bool _stopping;
 	private bool _disposed;
+
+	/// <inheritdoc />
+	public bool HasChildExited
+	{
+		get
+		{
+			if (_stopping || _disposed)
+			{
+				return true;
+			}
+			try
+			{
+				if (!_lifetimeLock.Wait(0))
+				{
+					return _stopping;
+				}
+				try
+				{
+					return _stopping || _processHandle != IntPtr.Zero
+						&& WindowsPtyNative.WaitForSingleObject(_processHandle, 0) == WindowsPtyNative.WaitObject0;
+				}
+				finally
+				{
+					_lifetimeLock.Release();
+				}
+			}
+			catch (ObjectDisposedException)
+			{
+				return true;
+			}
+		}
+	}
 
 	/// <inheritdoc />
 	/// <exception cref="Win32Exception">The pseudo-console or child process could not be created.</exception>

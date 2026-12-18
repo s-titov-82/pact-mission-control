@@ -69,6 +69,9 @@ public sealed class TerminalController : IAsyncDisposable
 	/// </summary>
 	public bool IsActive => !_disposed && _started && !_stopping && !_stop.IsCancellationRequested;
 
+	/// <summary>Whether the process has ended independently of the output pump's lifetime.</summary>
+	public bool HasChildExited => !IsActive || _backend.HasChildExited;
+
 	/// <summary>Gets the process id reported by the started terminal backend, when available.</summary>
 	public int? ProcessId { get; private set; }
 
@@ -100,7 +103,8 @@ public sealed class TerminalController : IAsyncDisposable
 		string workingDirectory,
 		int columns,
 		int rows,
-		IReadOnlyDictionary<string, string>? environmentVariables)
+		IReadOnlyDictionary<string, string>? environmentVariables,
+		bool observeChildExit = false)
 	{
 		ObjectDisposedException.ThrowIf(_disposed, this);
 
@@ -117,7 +121,8 @@ public sealed class TerminalController : IAsyncDisposable
 		_columns = columns;
 		_rows = rows;
 		_started = true;
-		_pumpTask = Task.Run(() => PumpOutputAsync(_stop.Token));
+		var stopToken = _stop.Token;
+		_pumpTask = Task.Run(() => PumpOutputAsync(observeChildExit, stopToken));
 	}
 
 	/// <summary>
@@ -263,13 +268,32 @@ public sealed class TerminalController : IAsyncDisposable
 		}
 	}
 
-	private async Task PumpOutputAsync(CancellationToken cancellationToken)
+	private async Task DrainAfterExitAsync(CancellationTokenSource output)
+	{
+		try
+		{
+			while (!_backend.HasChildExited)
+			{
+				await Task.Delay(250, output.Token).ConfigureAwait(false);
+			}
+			// Agy can leave the ConPTY stream open. Give the reader the final
+			// resume line before ending this pump through its normal exit path.
+			output.CancelAfter(TimeSpan.FromMilliseconds(300));
+		}
+		catch (OperationCanceledException) when (output.IsCancellationRequested)
+		{
+		}
+	}
+
+	private async Task PumpOutputAsync(bool observeChildExit, CancellationToken cancellationToken)
 	{
 		var exited = false;
+		var output = observeChildExit ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken) : null;
+		var monitor = output == null ? Task.CompletedTask : DrainAfterExitAsync(output);
 
 		try
 		{
-			await foreach (var chunk in _backend.ReadOutputAsync(cancellationToken).ConfigureAwait(false))
+			await foreach (var chunk in _backend.ReadOutputAsync(output?.Token ?? cancellationToken).ConfigureAwait(false))
 			{
 				var text = DecodeOutput(chunk);
 				if (text.Length > 0)
@@ -280,8 +304,9 @@ public sealed class TerminalController : IAsyncDisposable
 
 			exited = !cancellationToken.IsCancellationRequested;
 		}
-		catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+		catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested || output?.IsCancellationRequested == true)
 		{
+			exited = !cancellationToken.IsCancellationRequested;
 		}
 		catch (ObjectDisposedException) when (cancellationToken.IsCancellationRequested)
 		{
@@ -293,6 +318,9 @@ public sealed class TerminalController : IAsyncDisposable
 		}
 		finally
 		{
+			output?.Cancel();
+			await monitor.ConfigureAwait(false);
+			output?.Dispose();
 			if (exited)
 			{
 				_started = false;

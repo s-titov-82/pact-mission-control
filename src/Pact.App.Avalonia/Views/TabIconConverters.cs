@@ -11,6 +11,7 @@ internal sealed class AgentTabLogoConverter : IMultiValueConverter
 {
 	private static readonly Lazy<IImage> Codex = new(() => Load("codex"));
 	private static readonly Lazy<IImage> Claude = new(() => Load("claude"));
+	private static readonly Lazy<IImage> Agy = new(() => Load("agy"));
 	private static readonly Lazy<IImage> Hermes = new(() => Load("hermes"));
 
 	/// <inheritdoc />
@@ -25,6 +26,7 @@ internal sealed class AgentTabLogoConverter : IMultiValueConverter
 		{
 			"codex" => Codex.Value,
 			"claude" => Claude.Value,
+			"agy" => Agy.Value,
 			"hermes" => Hermes.Value,
 			_ => null
 		};

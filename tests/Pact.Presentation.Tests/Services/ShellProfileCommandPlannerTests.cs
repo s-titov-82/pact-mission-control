@@ -73,6 +73,28 @@ public sealed class ShellProfileCommandPlannerTests
 	}
 
 	[Test]
+	public void Agy_resume_without_an_id_cannot_start_a_picker()
+	{
+		var session = CreateSessionRecord(AgentKind.Agy, "agy", "agy --resume");
+
+		ShellProfileCommandPlanner.GetStartPlan(session, preferResumeCommand: true)
+			.ShouldBe(new SessionStartPlan("agy", TerminalStartMode.Normal, true, "resume-command-invalid"));
+	}
+
+	[TestCase("agy --continue")]
+	[TestCase("agy -c")]
+	[TestCase("agy --conversation 1234-abcd")]
+	[TestCase("agy --resume 1234-abcd")]
+	[TestCase("agy-personal --mode plan -r 1234-abcd")]
+	public void Agy_restores_only_on_request(string command)
+	{
+		var session = CreateSessionRecord(AgentKind.Agy, "agy", command);
+		ShellProfileCommandPlanner.GetStartPlan(session, preferResumeCommand: true)
+			.ShouldBe(new SessionStartPlan(command, TerminalStartMode.Resume, false, null));
+		ShellProfileCommandPlanner.GetStartCommand(session, preferResumeCommand: false).ShouldBe("agy");
+	}
+
+	[Test]
 	public void GetStartPlan_cold_starts_non_agent_terminal_even_with_a_saved_command()
 	{
 		var session = CreateSessionRecord(

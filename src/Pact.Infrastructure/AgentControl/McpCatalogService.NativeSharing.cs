@@ -11,14 +11,19 @@ public sealed partial class McpCatalogService
 {
 	/// <summary>Previews installing an existing definition directly into the selected agents' user configuration files.</summary>
 	public static McpNativeEditPreview PreviewNativeShare(AgentProfileRecord owner, NativeMcpServer source, IReadOnlyList<AgentProfileRecord> targets)
+		=> PreviewNativeShare(owner, source, targets, NativeUserConfigurationPath);
+
+	internal static McpNativeEditPreview PreviewNativeShare(AgentProfileRecord owner, NativeMcpServer source,
+		IReadOnlyList<AgentProfileRecord> targets, Func<AgentProfileRecord, string> targetPath)
 	{
 		ArgumentNullException.ThrowIfNull(owner);
+		ArgumentNullException.ThrowIfNull(source);
 		ArgumentNullException.ThrowIfNull(targets);
 		var sourceContent = ReadNativeSource(owner, source);
 		var original = ReadNativeDefinition(owner.Kind, source, sourceContent);
 		var sourcePath = SkillCatalogService.ResolveManifest(source.SourcePath);
 		List<McpNativeFileEdit> edits = [];
-		foreach (var group in targets.GroupBy(profile => SkillCatalogService.ResolveManifest(NativeUserConfigurationPath(profile)), StringComparer.OrdinalIgnoreCase))
+		foreach (var group in targets.GroupBy(profile => SkillCatalogService.ResolveManifest(targetPath(profile)), StringComparer.OrdinalIgnoreCase))
 		{
 			var path = group.Key;
 			if (StringComparer.OrdinalIgnoreCase.Equals(path, sourcePath))
@@ -26,10 +31,13 @@ public sealed partial class McpCatalogService
 				continue;
 			}
 			var kind = group.First().Kind;
-			var definition = owner.Kind == kind ? original : ConvertNativeDeclaration(original, source.Transport, kind);
+			var definition = owner.Kind == kind ? original : ConvertNativeDeclaration(original, source.Transport, owner.Kind, kind);
 			var expected = ReadFile(path);
-			var updated = kind == AgentKind.Codex ? InstallCodexDefinition(expected, source.Name, definition) :
-				InstallClaudeDefinition(expected, source.Name, definition);
+			// Agy can leave an empty file before the first server is configured. Keep the
+			// original text for the Apply revision check and rollback, including whitespace.
+			var content = kind == AgentKind.Agy && string.IsNullOrWhiteSpace(expected) ? null : expected;
+			var updated = kind == AgentKind.Codex ? InstallCodexDefinition(content, source.Name, definition) :
+				InstallJsonDefinition(content, source.Name, definition);
 			if (updated is not null && updated != expected)
 			{
 				edits.Add(new(path, expected, updated));
@@ -81,7 +89,7 @@ public sealed partial class McpCatalogService
 		return content is null && updated.Length == 0 ? null : updated;
 	}
 
-	private static string? InstallClaudeDefinition(string? content, string name, JsonObject definition)
+	private static string? InstallJsonDefinition(string? content, string name, JsonObject definition)
 	{
 		var root = ParseNativeJson(content);
 		if (root["mcpServers"] is null)
@@ -90,7 +98,7 @@ public sealed partial class McpCatalogService
 		}
 		if (root["mcpServers"] is not JsonObject servers)
 		{
-			throw new InvalidOperationException("The Claude mcpServers setting is not an object.");
+			throw new InvalidOperationException("The native mcpServers setting is not an object.");
 		}
 		if (servers.TryGetPropertyValue(name, out var current))
 		{
@@ -115,7 +123,65 @@ public sealed partial class McpCatalogService
 		}
 	}
 
-	private static JsonObject ConvertNativeDeclaration(JsonObject source, string transport, AgentKind target)
+	private static JsonObject ConvertNativeDeclaration(JsonObject source, string transport, AgentKind owner, AgentKind target)
+	{
+		// Claude and Agy both use JSON, but Agy takes HTTP headers literally.
+		if (owner == AgentKind.Agy)
+		{
+			source = source.DeepClone().AsObject();
+			if (source.ContainsKey("serverUrl") && source.ContainsKey("url"))
+			{
+				throw new InvalidOperationException("Specify only one of serverUrl and url before sharing this Antigravity server.");
+			}
+			if (source["disabled"] is not null && (source["disabled"] is not JsonValue flag || !flag.TryGetValue<bool>(out _)))
+			{
+				throw new InvalidOperationException("Antigravity disabled must be a boolean before sharing.");
+			}
+			if (source["disabled"]?.GetValue<bool>() == true)
+			{
+				throw new InvalidOperationException("Enable the Antigravity server before sharing it.");
+			}
+			source.Remove("disabled");
+			if (source.Remove("serverUrl", out var url))
+			{
+				source.Add("url", url);
+			}
+			source["type"] = transport == "HTTP" ? "http" : "stdio";
+		}
+		if (target != AgentKind.Agy && owner != AgentKind.Agy)
+		{
+			return ConvertCodexClaude(source, transport, target);
+		}
+		if (owner == AgentKind.Codex)
+		{
+			source = ConvertCodexClaude(source, transport, AgentKind.Claude);
+		}
+		if (transport is not ("HTTP" or "stdio"))
+		{
+			throw new InvalidOperationException("Antigravity supports streamable HTTP and stdio servers.");
+		}
+		RequirePortableFields(source, transport == "HTTP" ? ["type", "url", "headers"] : ["type", "command", "args", "env"]);
+		if (source.ToJsonString().Contains("${", StringComparison.Ordinal))
+		{
+			throw new InvalidOperationException("Environment references are not portable to or from Antigravity. Use a Pact catalog server.");
+		}
+		if (target == AgentKind.Codex)
+		{
+			return ConvertCodexClaude(source, transport, target);
+		}
+		if (target == AgentKind.Agy)
+		{
+			source = source.DeepClone().AsObject();
+			source.Remove("type");
+			if (source.Remove("url", out var url))
+			{
+				source.Add("serverUrl", url);
+			}
+		}
+		return source;
+	}
+
+	private static JsonObject ConvertCodexClaude(JsonObject source, string transport, AgentKind target)
 	{
 		if (target == AgentKind.Claude && source["enabled"] is JsonValue enabled && enabled.TryGetValue<bool>(out var active) && !active)
 		{

@@ -19,6 +19,7 @@ namespace Pact.App.Avalonia.Controllers;
 /// </summary>
 internal sealed class SessionLauncher(
 	SessionRuntimeCoordinator runtimeCoordinator,
+	ResumeCaptureService resumeCapture,
 	ITerminalWebViewHost terminalHost,
 	MainWindowViewModel viewModel,
 	AgentControlTokenRegistry agentControlTokens,
@@ -78,44 +79,40 @@ internal sealed class SessionLauncher(
 			return startPlan;
 		}
 
-		var injection = CreateAgentLaunchInjection(session.Record);
+		var injection = CreateAgentLaunchInjection(session.Record, startPlan.CommandLine);
+		TerminalStartOptions options;
 		try
 		{
 			List<string> diagnostics = [];
+			if (session.Record.Kind == AgentKind.Agy)
+			{
+				injection = AgyAgentControl.PreserveAllowedTools(_appPaths.SessionTempDirectory, session.Record.Id, injection, diagnostics.Add);
+			}
 			injection = await ApplyProfileSettingsAsync(session, startPlan.CommandLine, injection, diagnostics.Add, cancellationToken);
 			if (diagnostics.Count > 0)
 			{
 				await _reportStatusAsync(string.Join(Environment.NewLine, diagnostics));
 			}
+			if (session.Record.Kind == AgentKind.Codex && (automaticStart || startPlan.Mode != TerminalStartMode.Normal))
+			{
+				// This override applies to the launched process and lets unattended starts reach readiness.
+				injection = injection with { Arguments = [.. injection.Arguments, "-c", "check_for_update_on_startup=false"] };
+			}
+			injection = CodexEmbeddedMode.Apply(session.Record.Kind, startPlan.CommandLine, injection);
+			var commandLine = await _resolveCommandAsync(startPlan.CommandLine, injection.Arguments);
+			if (string.IsNullOrWhiteSpace(commandLine))
+			{
+				throw new InvalidOperationException("Session has no launch command.");
+			}
+
+			(var startColumns, var startRows) = _terminalHost.GetCurrentSize(session.Record.Id);
+			options = new(commandLine, session.Record.WorkingDirectory, startColumns, startRows, injection.EnvironmentVariables);
 		}
 		catch
 		{
-			_agentControlTokens.Revoke(session.Record.Id);
+			RevokeAgentControl(session.Record.Id);
 			throw;
 		}
-		if (session.Record.Kind == AgentKind.Codex && (automaticStart || startPlan.Mode != TerminalStartMode.Normal))
-		{
-			// This override applies to the launched process and lets unattended starts reach readiness.
-			injection = injection with { Arguments = [.. injection.Arguments, "-c", "check_for_update_on_startup=false"] };
-		}
-		injection = CodexEmbeddedMode.Apply(
-			session.Record.Kind,
-			startPlan.CommandLine,
-			injection);
-		var commandLine = await _resolveCommandAsync(startPlan.CommandLine, injection.Arguments);
-		if (string.IsNullOrWhiteSpace(commandLine))
-		{
-			_agentControlTokens.Revoke(session.Record.Id);
-			throw new InvalidOperationException("Session has no launch command.");
-		}
-
-		(var startColumns, var startRows) = _terminalHost.GetCurrentSize(session.Record.Id);
-		TerminalStartOptions options = new(
-			commandLine,
-			session.Record.WorkingDirectory,
-			startColumns,
-			startRows,
-			injection.EnvironmentVariables);
 		try
 		{
 			// Old-process readiness must be cleared before any new-process screen can arrive.
@@ -138,8 +135,7 @@ internal sealed class SessionLauncher(
 		}
 		catch
 		{
-			await _runtimeCoordinator.StopAsync(session.Record.Id);
-			_agentControlTokens.Revoke(session.Record.Id);
+			await StopAsync(session.Record.Id);
 			_viewModel.TerminalTabStatuses.OnLifecycleChanged(
 				session.Record.Id, session.Record.Status, DateTimeOffset.UtcNow);
 			throw;
@@ -199,11 +195,38 @@ internal sealed class SessionLauncher(
 			cancellationToken);
 	}
 
-	private LaunchInjection CreateAgentLaunchInjection(SessionRecord session)
+	/// <summary>Revokes access immediately, then removes any files the running CLI held open.</summary>
+	public async Task StopAsync(string sessionId)
 	{
-		_agentControlTokens.Revoke(session.Id);
+		_agentControlTokens.Revoke(sessionId);
+		try
+		{
+			await _runtimeCoordinator.StopAsync(sessionId);
+		}
+		finally
+		{
+			if (!_runtimeCoordinator.TryGetRuntime(sessionId, out _))
+			{
+				AgyAgentControl.Remove(_appPaths.SessionTempDirectory, sessionId);
+			}
+		}
+	}
+
+	private void RevokeAgentControl(string sessionId)
+	{
+		_agentControlTokens.Revoke(sessionId);
+		AgyAgentControl.Remove(_appPaths.SessionTempDirectory, sessionId);
+	}
+
+	private LaunchInjection CreateAgentLaunchInjection(SessionRecord session, string commandLine)
+	{
+		RevokeAgentControl(session.Id);
+		if (session.Kind == AgentKind.Agy)
+		{
+			AgyAgentControl.EnsureClean(_appPaths.SessionTempDirectory, session.Id);
+		}
 		var argumentTemplate = agentControlEnabled
-			? AgentControlArgumentTemplates.For(session.Kind)
+			? AgentControlArgumentTemplates.For(session.Kind, commandLine)
 			: null;
 		IReadOnlyList<string> instructionArguments =
 			PactInstructionComposer.BuildArguments(
@@ -223,14 +246,15 @@ internal sealed class SessionLauncher(
 			return AgentControlLaunchInjection.Create(
 				argumentTemplate,
 				instructionArguments,
-				_appPaths.AgentControlDirectory,
+				session.Kind == AgentKind.Agy ? _appPaths.SessionTempDirectory : _appPaths.AgentControlDirectory,
 				session.Id,
 				_agentControlAddress(),
-				token);
+				token,
+				SkillPublication);
 		}
 		catch
 		{
-			_agentControlTokens.Revoke(session.Id);
+			RevokeAgentControl(session.Id);
 			throw;
 		}
 	}
@@ -261,11 +285,11 @@ internal sealed class SessionLauncher(
 		var directory = session.IsRootItem ? null : session.ProjectRootPath ?? record.WorkingDirectory;
 		return Task.Run(() =>
 		{
-			var launch = new SkillActivationService(_appPaths).ComposeLaunch(saved, directory, injection, reportDiagnostic, record.WorkingDirectory);
+			var launch = new SkillActivationService(_appPaths).ComposeLaunch(saved, directory, injection, reportDiagnostic, record.WorkingDirectory, record.Id);
 			var catalog = new McpCatalogService(_appPaths);
 			try
 			{
-				return catalog.ComposeLaunch(saved, directory, launch, session.IsRootItem ? null : record.WorkingDirectory);
+				return catalog.ComposeLaunch(saved, directory, launch, session.IsRootItem ? null : record.WorkingDirectory, record.Id, reportDiagnostic);
 			}
 			catch (ClaudeSettingsArgumentException exception)
 			{
@@ -291,6 +315,7 @@ internal sealed class SessionLauncher(
 		string sessionId,
 		TerminalController controller)
 	{
+		_runtimeCoordinator.TryGetRuntime(sessionId, out var runtime);
 		if (!await _runtimeCoordinator.HandleControllerExitedAsync(
 				sessionId,
 				controller))
@@ -298,12 +323,30 @@ internal sealed class SessionLauncher(
 			return;
 		}
 
-		_agentControlTokens.Revoke(sessionId);
-		_notifySessionDied(sessionId);
-		await _uiTaskDispatcher.InvokeAsync(
-			() => _viewModel.UpdateSessionStatusAsync(
+		await _uiTaskDispatcher.InvokeAsync(async () =>
+		{
+			// Disposal can finish after a replacement launch or a deliberate pause.
+			// Check on the same dispatcher that creates the new runtime and issues its token.
+			if (_runtimeCoordinator.TryGetRuntime(sessionId, out _)
+				|| _viewModel.FindSession(sessionId) is not { } session
+				|| session.Record.Status == SessionStatus.Stopped)
+			{
+				return;
+			}
+			RevokeAgentControl(sessionId);
+			_notifySessionDied(sessionId);
+			if (runtime is not null && session.Record.Kind == AgentKind.Agy)
+			{
+				await resumeCapture.TrySaveResumeCommandFromRecentOutputAsync(session, runtime, CancellationToken.None);
+			}
+			if (_runtimeCoordinator.TryGetRuntime(sessionId, out _) || session.Record.Status == SessionStatus.Stopped)
+			{
+				return;
+			}
+			await _viewModel.UpdateSessionStatusAsync(
 				sessionId,
 				SessionStatus.Exited,
-				CancellationToken.None));
+				CancellationToken.None);
+		});
 	}
 }

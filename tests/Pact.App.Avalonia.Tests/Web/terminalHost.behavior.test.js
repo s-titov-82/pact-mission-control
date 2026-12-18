@@ -544,6 +544,17 @@ function runModifiedEnterBehavior() {
     ctrlKey: false
   }), false);
   assert.deepEqual(hostMessages, [], 'keyup must not duplicate modified Enter input');
+  assert.equal(terminal.keyHandler({
+    type: 'keydown',
+    key: 'Enter',
+    shiftKey: false,
+    ctrlKey: true
+  }), false);
+  assert.deepEqual(lastHostMessage(), {
+    type: 'input',
+    sessionId: 'session-1',
+    data: '\n'
+  });
 }
 
 function runSelectionBehavior() {

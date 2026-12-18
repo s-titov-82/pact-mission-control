@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Pact.Core.Agents;
 using Pact.Core.Prompting;
 using Pact.Infrastructure.Storage;
 using Pact.Presentation.Settings.ViewModels;
@@ -68,6 +69,22 @@ public sealed class SimpleFileSectionsTests : IDisposable
 		(await Store.LoadShellProfilesAsync(CancellationToken.None)).ShouldNotContain(item => item.Id == "legacy");
 	}
 
+	[Test]
+	public void Selecting_agy_sets_both_commands_and_preserves_a_custom_resume_on_switch()
+	{
+		var profile = new ShellProfileItemViewModel(new JsonObject());
+		profile.KindOptions.ShouldContain(AgentKind.Agy);
+		profile.Kind = AgentKind.Agy;
+		profile.CommandTemplate.ShouldBe("agy");
+		profile.ResumeCommandTemplate.ShouldBe("agy --continue");
+		profile.Kind = AgentKind.Claude;
+		profile.ResumeCommandTemplate.ShouldBe("claude --resume");
+		profile.ResumeCommandTemplate = "my-wrapper --continue";
+		profile.Kind = AgentKind.Agy;
+		profile.ResumeCommandTemplate.ShouldBe("my-wrapper --continue");
+	}
+
+	[TestCase("agy", "agy --mode plan")]
 	[TestCase("codex", "codex --approve-for-me")]
 	[TestCase("claude", "claude --permission-mode auto")]
 	[TestCase("pwsh", "pwsh -NoProfile")]

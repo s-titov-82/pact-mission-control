@@ -141,6 +141,15 @@ session receives the endpoint carriers. A publication failure is diagnostic
 only: MCP injection continues, but Pact omits pointers to files it did not
 confirm as published. Retained Markdown contains no endpoint or credential.
 
+Antigravity CLI discovers Pact through an additional workspace supplied by
+`--add-dir` on every start and resume. Its path under `Temp/Session` is stable
+for a Pact session ID. This directory owns a short `AGENTS.md` pointer and
+`.agents/mcp_config.json`. Agy sends header placeholders literally, so this
+file contains the live bearer token. Revoke the token before removing these
+files on exit, stop, restart, or launch failure. Startup housekeeping clears
+abandoned session staging. Neither project nor global agent files are changed.
+The reviewer uses the same launcher and turn protocol as other agents.
+
 The ordinary endpoint exposes only owner-scoped, UI-equivalent actions:
 read/append project Notes, revision-safely replace their complete text, create
 a browser tab, and request a file-first review. ROOT callers have no project

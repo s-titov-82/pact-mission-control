@@ -11,6 +11,72 @@ public sealed class SkillActivationServiceTests : IDisposable
 	private readonly TemporaryDirectory _directory = TemporaryDirectory.Create();
 	private SkillActivationService Service => new(new AppPaths(Path.Combine(_directory.Path, "pact")));
 	private string Project => Path.Combine(_directory.Path, "project");
+
+	[Test]
+	public async Task Agy_keeps_a_native_external_skill_visible_when_a_namesake_is_disabled()
+	{
+		var paths = new AppPaths(Path.Combine(_directory.Path, "pact"));
+		var service = new SkillActivationService(paths, userHome: _directory.Path);
+		var profile = Profile(AgentKind.Agy) with { NativeConfigDirectory = null };
+		var shared = Install(Path.Combine(_directory.Path, ".agents"));
+		var team = Path.Combine(_directory.Path, "team");
+		var external = Install(team);
+		var source = new SkillCatalogSource(SkillCatalogSourceKind.External, "team", Path.Combine(team, "skills"));
+		var preview = service.PreviewBatch([new(profile, "sample", external, null, SkillMode.Enabled, source),
+			new(profile, "sample", shared, null, SkillMode.Disabled)], [profile]);
+		await service.ApplyAsync(preview, default);
+		var result = service.ComposeLaunch(profile, null, new([], new Dictionary<string, string>()), sessionId: "tab");
+		var manifest = JsonNode.Parse(File.ReadAllText(Path.Combine(result.Arguments[1], ".agents", "skills.json")))!;
+		manifest["exclude"]!.AsArray().Count.ShouldBe(0);
+		manifest["entries"]!.AsArray().Count.ShouldBe(0);
+	}
+
+	[Test]
+	public async Task Agy_keeps_an_explicit_project_skill_when_the_shared_source_is_disabled()
+	{
+		var paths = new AppPaths(Path.Combine(_directory.Path, "pact"));
+		var service = new SkillActivationService(paths, userHome: _directory.Path);
+		var profile = Profile(AgentKind.Agy) with { NativeConfigDirectory = null };
+		var global = Install(Path.Combine(_directory.Path, ".agents"));
+		var local = Install(Path.Combine(Project, ".agents"));
+		var shared = new SkillCatalogSource(SkillCatalogSourceKind.Shared, "Shared", Path.Combine(_directory.Path, ".agents", "skills"));
+		var preview = service.PreviewBatch([new(profile, "sample", local, Project, SkillMode.Enabled)], [profile],
+			[new(profile, shared, null, SkillMode.Disabled)], [new(shared, "sample", global, profile)]);
+		await service.ApplyAsync(preview, default);
+		var result = service.ComposeLaunch(profile, Project, new([], new Dictionary<string, string>()), sessionId: "project");
+		var manifest = JsonNode.Parse(File.ReadAllText(Path.Combine(result.Arguments[1], ".agents", "skills.json")))!;
+		manifest["exclude"]!.AsArray().Count.ShouldBe(0);
+		manifest["entries"]![0]!["path"]!.GetValue<string>().ShouldBe(Path.GetDirectoryName(local));
+	}
+
+	[Test]
+	public async Task Agy_materializes_profile_and_project_rules_in_the_session_only()
+	{
+		var paths = new AppPaths(Path.Combine(_directory.Path, "pact"));
+		var service = new SkillActivationService(paths, userHome: _directory.Path);
+		var profile = Profile(AgentKind.Agy) with { NativeConfigDirectory = null };
+		var file = Install(Path.Combine(_directory.Path, ".agents"));
+		var native = Install(Path.Combine(_directory.Path, ".gemini", "config"));
+		service.SkillDirectories(profile, Project).ShouldContain(Path.Combine(Project, ".agents", "skills"));
+		service.Inspect(profile, "sample", native, null).EffectiveEnabled.ShouldBeTrue();
+		LaunchInjection empty = new([], new Dictionary<string, string>());
+		var preview = service.PreviewBatch([new(profile, "sample", file, null, SkillMode.Disabled),
+			new(profile, "sample", file, Project, SkillMode.Enabled)], [profile]);
+		preview.AffectedFiles.ShouldAllBe(path => path.StartsWith(paths.SettingsDirectory, StringComparison.Ordinal));
+		service.ComposeLaunch(profile, null, empty, sessionId: "before").ShouldBeSameAs(empty);
+		await service.ApplyAsync(preview, default);
+		var global = service.ComposeLaunch(profile, null, empty, sessionId: "global");
+		var scoped = service.ComposeLaunch(profile, Project, empty, sessionId: "local");
+		global.Arguments[0].ShouldBe("--add-dir");
+		global.Arguments[1].ShouldNotBe(scoped.Arguments[1]);
+		JsonNode.Parse(File.ReadAllText(Path.Combine(global.Arguments[1], ".agents", "skills.json")))!
+			["exclude"]![0]!.GetValue<string>().ShouldBe("sample");
+		JsonNode.Parse(File.ReadAllText(Path.Combine(scoped.Arguments[1], ".agents", "skills.json")))!
+			["entries"]![0]!["path"]!.GetValue<string>().ShouldBe(Path.GetDirectoryName(file));
+		File.Exists(Path.Combine(_directory.Path, ".gemini", "config", "skills.json")).ShouldBeFalse();
+		service.ComposeLaunch(profile with { Id = "other" }, null, empty, sessionId: "other").ShouldBeSameAs(empty);
+	}
+
 	public void Dispose() => _directory.Dispose();
 
 	private AgentProfileRecord Profile(AgentKind kind, string id = "one", string home = "native") =>

@@ -28,6 +28,13 @@ public sealed class AgentControlArgumentTemplatesTests
 	}
 
 	[Test]
+	public void Agy_keeps_a_profile_settings_override()
+	{
+		AgentControlArgumentTemplates.For(AgentKind.Agy, "agy --settings custom.json --continue")
+			.ShouldBe(["--add-dir", "{agyDirectory}"]);
+	}
+
+	[Test]
 	[TestCase(AgentKind.Pwsh)]
 	[TestCase(AgentKind.Hermes)]
 	[TestCase(AgentKind.Custom)]

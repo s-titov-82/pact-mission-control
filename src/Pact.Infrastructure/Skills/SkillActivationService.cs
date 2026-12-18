@@ -18,6 +18,7 @@ public sealed partial class SkillActivationService(AppPaths paths, string? share
 	private static readonly StringComparer PathsEqual = StringComparer.OrdinalIgnoreCase;
 	private readonly string _storage = Path.Combine((paths ?? throw new ArgumentNullException(nameof(paths))).SettingsDirectory, "Skills");
 	private readonly string _dataRoot = paths.RootDirectory;
+	private readonly string _sessionRoot = paths.SessionTempDirectory;
 	private readonly string _userHome = userHome ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 	private readonly string _sharedSkillsDirectory = Path.GetFullPath(sharedSkillsDirectory ??
 		Path.Combine(userHome ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".agents", "skills"));
@@ -28,7 +29,11 @@ public sealed partial class SkillActivationService(AppPaths paths, string? share
 		ArgumentNullException.ThrowIfNull(profile);
 		var home = NativeHome(profile);
 		List<string> directories = [Path.Combine(home, "skills")];
-		if (profile.Kind == AgentKind.Codex)
+		if (profile.Kind == AgentKind.Agy)
+		{
+			directories.AddRange(AgyCliSkillDirectories());
+		}
+		if (profile.Kind is AgentKind.Codex or AgentKind.Agy)
 		{
 			directories.Add(_sharedSkillsDirectory);
 		}
@@ -40,6 +45,13 @@ public sealed partial class SkillActivationService(AppPaths paths, string? share
 
 		return directories.Distinct(PathsEqual).ToArray();
 	}
+
+	private IEnumerable<string> AgyCliSkillDirectories() =>
+		[Path.Combine(_userHome, ".gemini", "antigravity-cli", "skills"), Path.Combine(_userHome, ".gemini", "skills")];
+
+	/// <summary>Antigravity's two CLI-specific roots take precedence over discovery manifest exclusions.</summary>
+	public bool IsAgyPrioritySkill(string manifest) =>
+		AgyCliSkillDirectories().Any(root => IsWithinFolder(manifest, root));
 
 	/// <summary>Reads native settings and discovery paths without changing them.</summary>
 	public SkillActivationState Inspect(AgentProfileRecord profile, string skillName, string skillFile, string? projectDirectory) =>
@@ -61,6 +73,26 @@ public sealed partial class SkillActivationService(AppPaths paths, string? share
 		var localFile = projectDirectory == null ? null : Discover([ProjectSkills(profile.Kind, projectDirectory)], skillFile, afterInstallation, inspection);
 		var selected = localFile ?? globalFile ?? Path.GetFullPath(skillFile);
 		var config = ConfigPath(profile, projectDirectory);
+		if (profile.Kind == AgentKind.Agy)
+		{
+			var package = ResolveDirectory(Path.GetDirectoryName(skillFile)!);
+			if (globalFile == null && AgyPackages(null, inspection).Contains(package))
+			{
+				globalFile = skillFile;
+			}
+			if (localFile == null && projectDirectory != null && AgyPackages(projectDirectory, inspection).Contains(package))
+			{
+				localFile = skillFile;
+			}
+			var globalMode = inspection.Policy(global).Child(globalFile ?? skillFile, SkillMode.Inherit);
+			var localMode = projectDirectory == null ? SkillMode.Inherit :
+				inspection.Policy(config).Child(selected, SkillMode.Inherit);
+			var inheritedMode = localMode == SkillMode.Inherit ? globalMode : localMode;
+			var found = globalFile != null || localFile != null;
+			return new(globalFile != null && globalMode != SkillMode.Disabled, found && inheritedMode != SkillMode.Disabled,
+				localMode, found ? "Antigravity discovery and Pact launch rules." : "Outside Antigravity skill directories.", config)
+			{ DefaultMode = globalMode, HasNativeEntry = found };
+		}
 		var codex = profile.Kind == AgentKind.Codex;
 		var rules = codex ? inspection.CodexRules(global) : [];
 		var globalClaudeName = FolderName(globalFile ?? skillFile);
@@ -100,6 +132,8 @@ public sealed partial class SkillActivationService(AppPaths paths, string? share
 	}
 
 	/// <summary>Prepares a single selected skill change and identifies every affected native profile and path.</summary>
+	/// <remarks>For Agy this edits policy only. To register an external package in skills.json,
+	/// use PreviewBatch with the external catalog source.</remarks>
 	public SkillActivationPreview Preview(AgentProfileRecord profile, string skillName, string skillFile,
 		string? projectDirectory, SkillMode mode, IReadOnlyList<AgentProfileRecord> profiles) =>
 		Prepare(profile, skillName, skillFile, projectDirectory, mode, profiles, ReadFile);
@@ -133,6 +167,12 @@ public sealed partial class SkillActivationService(AppPaths paths, string? share
 
 		var config = SkillCatalogService.ResolveManifest(ConfigPath(profile, projectDirectory));
 		var old = read(config);
+		if (profile.Kind == AgentKind.Agy)
+		{
+			var policy = new SkillMatrixPolicy(old);
+			policy.SetChild(skillFile, mode);
+			return new(config, [profile.DisplayName], old, policy.Updated, null, _storage, SkillMatrixPolicy.ManifestKey(skillFile));
+		}
 		var global = Discover(SkillDirectories(profile, null), skillFile);
 		var local = projectDirectory == null ? null : Discover([ProjectSkills(profile.Kind, projectDirectory)], skillFile);
 		var discovered = local ?? global;
@@ -224,7 +264,7 @@ public sealed partial class SkillActivationService(AppPaths paths, string? share
 
 	/// <summary>Combines current native skill rules with this project's explicit path choices at process start.</summary>
 	public LaunchInjection ComposeLaunch(AgentProfileRecord profile, string? projectDirectory, LaunchInjection injection,
-		Action<string>? reportDiagnostic = null, string? workingDirectory = null)
+		Action<string>? reportDiagnostic = null, string? workingDirectory = null, string? sessionId = null)
 	{
 		ArgumentNullException.ThrowIfNull(profile);
 		ArgumentNullException.ThrowIfNull(injection);
@@ -234,13 +274,14 @@ public sealed partial class SkillActivationService(AppPaths paths, string? share
 			skipped = true;
 			reportDiagnostic?.Invoke(message);
 		});
-		if (skipped || profile.Kind is not (AgentKind.Claude or AgentKind.Codex) || !Directory.Exists(Path.Combine(_storage, "Policies")))
+		if (skipped || profile.Kind is not (AgentKind.Claude or AgentKind.Codex or AgentKind.Agy)
+			|| !Directory.Exists(Path.Combine(_storage, "Policies")))
 		{
 			return native;
 		}
 		try
 		{
-			return ComposeMatrixLaunch(profile, projectDirectory, workingDirectory ?? projectDirectory, native);
+			return ComposeMatrixLaunch(profile, projectDirectory, workingDirectory ?? projectDirectory, native, sessionId);
 		}
 		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or JsonException or TomlException or ArgumentException)
 		{
@@ -351,9 +392,13 @@ public sealed partial class SkillActivationService(AppPaths paths, string? share
 
 	private string NativeHome(AgentProfileRecord profile)
 	{
+		if (profile.Kind == AgentKind.Agy && MatchesNativeExecutable(profile) && string.IsNullOrWhiteSpace(profile.NativeConfigDirectory))
+		{
+			return Path.Combine(_userHome, ".gemini", "config");
+		}
 		if (profile.Kind is not (AgentKind.Codex or AgentKind.Claude))
 		{
-			throw new InvalidOperationException("Skill configuration is available for Codex and Claude.");
+			throw new InvalidOperationException("Choose a supported native agent command and configuration directory.");
 		}
 
 		var executable = profile.Kind == AgentKind.Codex ? "codex" : "claude";
@@ -382,18 +427,22 @@ public sealed partial class SkillActivationService(AppPaths paths, string? share
 		{
 			AgentKind.Codex => "codex",
 			AgentKind.Claude => "claude",
+			AgentKind.Agy => "agy",
 			_ => null
 		};
 		return executable is not null && PathsEqual.Equals(executable,
-			Path.GetFileNameWithoutExtension(ExecutablePattern().Match(profile.CommandTemplate.Trim()).Value.Trim('"')));
+			Path.GetFileNameWithoutExtension(NativeExecutable(profile)));
 	}
+
+	internal static string NativeExecutable(AgentProfileRecord profile) =>
+		ExecutablePattern().Match(profile.CommandTemplate.Trim()).Value.Trim('"');
 
 	internal static string? NativeDirectoryOverride(AgentProfileRecord profile, string userHome) =>
 		string.IsNullOrWhiteSpace(profile.NativeConfigDirectory) ? InheritedHome(userHome, profile.Kind) : profile.NativeConfigDirectory;
 
 	private static string HomeVariable(AgentKind kind) => kind == AgentKind.Codex ? "CODEX_HOME" : "CLAUDE_CONFIG_DIR";
 	internal static string? InheritedHome(string userHome, AgentKind kind) =>
-		PathsEqual.Equals(Path.GetFullPath(userHome), Environment.GetFolderPath(Environment.SpecialFolder.UserProfile))
+		kind != AgentKind.Agy && PathsEqual.Equals(Path.GetFullPath(userHome), Environment.GetFolderPath(Environment.SpecialFolder.UserProfile))
 			? Environment.GetEnvironmentVariable(HomeVariable(kind)) : null;
 
 	[GeneratedRegex("^(\"[^\"]+\"|[^\\s]+)")]
@@ -401,8 +450,10 @@ public sealed partial class SkillActivationService(AppPaths paths, string? share
 
 	[GeneratedRegex(@"(?:^|\s)(?:--settings(?:=|\s)|--setting-sources|--bare|--disable-slash-commands|-c(?:\s|=)|--config(?:\s|=)|--profile(?:\s|=)|-p(?:\s|=))")]
 	private static partial Regex CustomConfigPattern();
-	private static string ProjectSkills(AgentKind kind, string project) => Path.Combine(project, kind == AgentKind.Codex ? ".agents" : ".claude", "skills");
-	private string NativeConfig(AgentProfileRecord profile) => Path.Combine(NativeHome(profile), profile.Kind == AgentKind.Codex ? "config.toml" : "settings.json");
+	private static string ProjectSkills(AgentKind kind, string project) => Path.Combine(project, kind == AgentKind.Claude ? ".claude" : ".agents", "skills");
+	private string NativeConfig(AgentProfileRecord profile) => profile.Kind == AgentKind.Agy
+		? PolicyPath(profile, null)
+		: Path.Combine(NativeHome(profile), profile.Kind == AgentKind.Codex ? "config.toml" : "settings.json");
 	private string ProjectRulesPath(string profileId, string project) => Path.Combine(_storage, "ProjectRules", Hash(
 		Path.TrimEndingDirectorySeparator(Path.GetFullPath(project)).ToUpperInvariant() + "\0" + profileId) + ".json");
 	private static string Hash(string key) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
@@ -410,7 +461,8 @@ public sealed partial class SkillActivationService(AppPaths paths, string? share
 	private string ConfigPath(AgentProfileRecord profile, string? project)
 	{
 		var global = NativeConfig(profile);
-		return project == null ? global : profile.Kind == AgentKind.Codex ? ProjectRulesPath(profile.Id, project)
+		return project == null ? global : profile.Kind == AgentKind.Agy ? PolicyPath(profile, project)
+			: profile.Kind == AgentKind.Codex ? ProjectRulesPath(profile.Id, project)
 			: Path.Combine(project, ".claude", "settings.local.json");
 	}
 
@@ -497,6 +549,9 @@ public sealed partial class SkillActivationService(AppPaths paths, string? share
 
 	private sealed class NativeInspection
 	{
+		internal Dictionary<string, HashSet<string>> AgyEntries { get; } = new(PathsEqual);
+		private readonly Dictionary<string, SkillMatrixPolicy> _policies = new(PathsEqual);
+		internal SkillMatrixPolicy Policy(string path) => Get(_policies, path, path => new SkillMatrixPolicy(ReadFile(path)));
 		private readonly Dictionary<string, JsonObject> _json = new(PathsEqual);
 		private readonly Dictionary<string, List<CodexSkillRule>> _codex = new(PathsEqual);
 		private readonly Dictionary<string, string> _manifests = new(PathsEqual);

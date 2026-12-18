@@ -31,7 +31,9 @@ public sealed class SubscriptionUsageRow : INotifyPropertyChanged
 	public string ProfileId { get; }
 
 	/// <summary>Profile display name.</summary>
-	public string ProfileName => Profile.DisplayName;
+	public string ProfileName => GroupName is null ? Profile.DisplayName : $"{GroupName} · {Profile.DisplayName}";
+
+	private string? GroupName { get; set; }
 
 	/// <summary>Agent the profile launches.</summary>
 	public AgentKind Kind { get; }
@@ -77,7 +79,7 @@ public sealed class SubscriptionUsageRow : INotifyPropertyChanged
 
 	internal void UpdateDisplayName(string name)
 	{
-		if (ProfileName != name)
+		if (Profile.DisplayName != name)
 		{
 			Profile = Profile with { DisplayName = name };
 			OnPropertyChanged(nameof(ProfileName));
@@ -94,13 +96,15 @@ public sealed class SubscriptionUsageRow : INotifyPropertyChanged
 	/// Limit figures are replaced only when the read succeeded, so a failed refresh leaves the
 	/// last known numbers visible instead of blanking the row.
 	/// </remarks>
-	public SubscriptionUsageRow Apply(SubscriptionUsageSnapshot snapshot, DateTimeOffset now)
+	public SubscriptionUsageRow Apply(SubscriptionUsageSnapshot snapshot, DateTimeOffset now, string? groupName = null)
 	{
 		ArgumentNullException.ThrowIfNull(snapshot);
 
 		State = snapshot.State;
 		if (snapshot.State == SubscriptionUsageState.Ready)
 		{
+			GroupName = groupName;
+			OnPropertyChanged(nameof(ProfileName));
 			FiveHour = snapshot.FiveHour;
 			Weekly = snapshot.Weekly;
 			FableWeekly = snapshot.FableWeekly;

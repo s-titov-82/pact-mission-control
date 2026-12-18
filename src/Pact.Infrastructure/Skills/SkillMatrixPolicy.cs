@@ -110,7 +110,8 @@ internal sealed class SkillMatrixPolicy(string? original)
 
 public sealed partial class SkillActivationService
 {
-	private LaunchInjection ComposeMatrixLaunch(AgentProfileRecord profile, string? projectDirectory, string? workingDirectory, LaunchInjection native)
+	private LaunchInjection ComposeMatrixLaunch(AgentProfileRecord profile, string? projectDirectory, string? workingDirectory,
+		LaunchInjection native, string? sessionId)
 	{
 		var defaults = ReadFile(PolicyPath(profile, null));
 		var local = projectDirectory == null ? null : ReadFile(PolicyPath(profile, projectDirectory));
@@ -123,6 +124,8 @@ public sealed partial class SkillActivationService
 		var projectPolicy = projectDirectory == null ? null : new SkillMatrixPolicy(local);
 		var catalog = new SkillCatalogService(Path.GetDirectoryName(_storage)!, _sharedSkillsDirectory, _userHome);
 		var changes = new Dictionary<string, bool>(PathsEqual);
+		var agySkills = new List<(string Manifest, string Name, bool Enabled)>();
+		var nativeNames = new HashSet<string>(PathsEqual);
 		var additions = new HashSet<string>(PathsEqual);
 		var inspection = new NativeInspection();
 		var directories = SkillDirectories(profile, projectDirectory);
@@ -137,6 +140,19 @@ public sealed partial class SkillActivationService
 			var original = InspectVisibility(profile, member.SkillName, member.SkillFile, projectDirectory, afterInstallation: false, inspection);
 			var alias = Discover(directories, member.SkillFile, inspection: inspection);
 			var state = MatrixState(profile, member.Source, member.SkillFile, projectDirectory, globalPolicy, projectPolicy, folders, original, alias, inspection);
+			if (profile.Kind == AgentKind.Agy)
+			{
+				if (IsAgyPrioritySkill(member.SkillFile) || member.Source.Kind == SkillCatalogSourceKind.External && state.EffectiveEnabled)
+				{
+					nativeNames.Add(member.SkillName);
+					nativeNames.Add(Path.GetFileName(Path.GetDirectoryName(member.SkillFile))!);
+				}
+				else
+				{
+					agySkills.Add((member.SkillFile, member.SkillName, state.EffectiveEnabled));
+				}
+				continue;
+			}
 			if (state.EffectiveEnabled && state.OriginDirectory != null
 				&& alias == null
 				&& FolderDiscoveryArgument(profile, state.OriginDirectory, member.SkillFile, materialize: true) is { } directory)
@@ -152,6 +168,11 @@ public sealed partial class SkillActivationService
 		if (additions.Count != 0)
 		{
 			native = native with { Arguments = [.. native.Arguments, .. additions.SelectMany(directory => new[] { "--add-dir", directory })] };
+		}
+		if (agySkills.Count > 0)
+		{
+			ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+			return AgyAgentControl.AddSkills(_sessionRoot, sessionId, native, agySkills, nativeNames);
 		}
 		if (changes.Count == 0)
 		{
@@ -179,6 +200,12 @@ public sealed partial class SkillActivationService
 		{
 			_ = NativeHome(profile);
 			return Path.Combine(_storage, "Policies", "folder-" + Hash(profile.Id + "\0" + NormalizeFolder(project).ToUpperInvariant()) + ".json");
+		}
+		if (profile.Kind == AgentKind.Agy)
+		{
+			_ = NativeHome(profile);
+			var scope = project == null ? "" : NormalizeFolder(project).ToUpperInvariant();
+			return Path.Combine(_storage, "Policies", "agy-" + Hash(profile.Id + "\0" + scope) + ".json");
 		}
 		return Path.Combine(_storage, "Policies", Hash(SkillCatalogService.ResolveManifest(ConfigPath(profile, project)).ToUpperInvariant()) + ".json");
 	}
@@ -297,7 +324,7 @@ public sealed partial class SkillActivationService
 				}
 			}
 		}
-		var discoverable = managed && (alias != null || origin != null && CanProjectFolderSkill(profile, file));
+		var discoverable = managed && (alias != null || native.HasNativeEntry || origin != null && CanProjectFolderSkill(profile, file));
 		var effective = managed ? resolved == SkillMode.Enabled && discoverable : native.EffectiveEnabled;
 		return native with
 		{
@@ -305,6 +332,7 @@ public sealed partial class SkillActivationService
 			SourceMode = sourceMode,
 			OriginDirectory = origin,
 			EffectiveEnabled = effective,
+			NeedsConnection = managed && resolved == SkillMode.Enabled && !discoverable,
 			Reason = !managed ? native.Reason : resolved == SkillMode.Enabled && !discoverable
 				? "Enabled by policy. A native skill connection is required." : reason
 		};
@@ -389,7 +417,7 @@ public sealed partial class SkillActivationService
 			{
 				throw new InvalidOperationException(PrivateSkillMessage);
 			}
-			if (edit.Source == null && !edit.FolderScope)
+			if (edit.Source == null && !edit.FolderScope && edit.Profile.Kind != AgentKind.Agy)
 			{
 				nativeEdits.Add(edit);
 				continue;
@@ -400,6 +428,20 @@ public sealed partial class SkillActivationService
 			Select(path, key, edit.Mode);
 			var policy = Doc(path);
 			policy.SetChild(edit.SkillFile, edit.Mode);
+			if (edit.Profile.Kind == AgentKind.Agy)
+			{
+				if (edit.FolderScope)
+				{
+					policy.IdentifyFolder(NormalizeFolder(edit.ProjectDirectory));
+				}
+				else if (edit.Source?.Kind == SkillCatalogSourceKind.External)
+				{
+					var mode = edit.Mode == SkillMode.Inherit ? policy.Source(edit.Source) : edit.Mode;
+					nativeEdits.Add(edit with { Mode = mode });
+				}
+				affected.Add(edit.Profile.DisplayName);
+				continue;
+			}
 			if (edit.FolderScope)
 			{
 				var folder = NormalizeFolder(edit.ProjectDirectory);
@@ -414,7 +456,8 @@ public sealed partial class SkillActivationService
 			nativeEdits.Add(edit with { Mode = followsSource ? inherited : edit.Mode });
 			affected.Add(edit.Profile.DisplayName);
 		}
-		foreach (var group in sourceEdits.Where(group => !group.FolderScope))
+		foreach (var group in sourceEdits.Where(group => !group.FolderScope &&
+			(group.Profile.Kind != AgentKind.Agy || group.Source.Kind == SkillCatalogSourceKind.External)))
 		{
 			var path = PolicyPath(group.Profile, group.ProjectDirectory);
 			var policy = Doc(path);
@@ -435,7 +478,10 @@ public sealed partial class SkillActivationService
 				{
 					continue;
 				}
-				policy.SetMaterialized(member.SkillFile, group.Mode != SkillMode.Inherit);
+				if (group.Profile.Kind != AgentKind.Agy)
+				{
+					policy.SetMaterialized(member.SkillFile, group.Mode != SkillMode.Inherit);
+				}
 				nativeEdits.Add(new(group.Profile, member.SkillName, member.SkillFile, group.ProjectDirectory, group.Mode, group.Source));
 			}
 		}

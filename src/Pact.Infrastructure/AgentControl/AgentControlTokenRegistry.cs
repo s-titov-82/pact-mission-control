@@ -12,8 +12,8 @@ namespace Pact.Infrastructure.AgentControl;
 public sealed record AgentControlCaller(string? SessionId, bool IsOrchestrator);
 
 /// <summary>
-/// Maps bearer tokens to their callers. Session tokens live only in memory for the lifetime of
-/// their session; the orchestrator credential is durable configuration loaded into the registry.
+/// Maps bearer tokens to their callers in memory. An Agy session also receives a disposable
+/// copy on disk. Only the orchestrator credential is durable configuration.
 /// </summary>
 /// <remarks>
 /// This routes requests; it does not isolate same-user sessions from each other. A token proves

@@ -26,6 +26,180 @@ public sealed class McpCatalogServiceTests
 	public void TearDown() => Directory.Delete(_root, recursive: true);
 
 	[Test]
+	public async Task Agy_maps_project_declarations_without_editing_them()
+	{
+		var profile = new AgentProfileRecord("ag", AgentKind.Agy, "Agy", "agy", null, "pwsh");
+		var project = Directory.CreateDirectory(Path.Combine(_root, "project")).FullName;
+		var path = Path.Combine(Directory.CreateDirectory(Path.Combine(project, ".agents")).FullName, "mcp_config.json");
+		const string original = """{"mcpServers":{"probe_active":{"command":"node","args":["a.js"]},"probe_inactive":{"serverUrl":"https://example.test","disabled":true}}}""";
+		await File.WriteAllTextAsync(path, original);
+		await Save([], [new("ag", profile.Kind, _root, "probe_active", false) { IsNative = true, IsFolder = true },
+			new("ag", profile.Kind, null, "probe_inactive", false) { IsNative = true },
+			new("ag", profile.Kind, project, "probe_inactive", true) { IsNative = true }]);
+		var launch = _catalog.ComposeLaunch(profile, project, Existing, project, "tab");
+		var servers = JsonNode.Parse(File.ReadAllText(Path.Combine(launch.Arguments[^1], ".agents", "mcp_config.json")))!["mcpServers"]!;
+		servers["probe_active"]!["disabled"]!.GetValue<bool>().ShouldBeTrue();
+		servers["probe_active"]!["args"]![0]!.GetValue<string>().ShouldBe("a.js");
+		servers["probe_inactive"]!["disabled"]!.GetValue<bool>().ShouldBeFalse();
+		File.ReadAllText(path).ShouldBe(original);
+		_catalog.ComposeLaunch(profile, null, Existing, sessionId: "root").ShouldBe(Existing);
+	}
+
+	[TestCase(true)]
+	[TestCase(false)]
+	public void Agy_global_off_preserves_denials_and_review_permissions(bool review)
+	{
+		var path = Path.Combine(_root, "settings.json");
+		const string original = """{"permissions":{"deny":["command(old)"]}}""";
+		File.WriteAllText(path, original);
+		var launch = review ? Existing with { Arguments = ["--settings", """{"permissions":{"allow":["mcp(pact/pact_request_review)"]}}"""] } : Existing;
+		var result = _catalog.ComposeAgyLaunch("tab", launch, [],
+			[new("docs", "stdio", "project") { ProjectDirectory = _root }, new("docs", "stdio", "global")],
+			new Dictionary<string, bool> { ["docs"] = false }, _root, path);
+		result.Arguments.Count(arg => arg == "--settings").ShouldBe(1);
+		var settings = result.Arguments[^1];
+		var permissions = JsonNode.Parse(File.ReadAllText(settings))!["permissions"]!;
+		permissions["deny"]!.AsArray().Select(rule => rule!.GetValue<string>()).ShouldBe(["command(old)", "mcp(docs/*)"]);
+		permissions["allow"]?[0]?.GetValue<string>().ShouldBe(review ? "mcp(pact/pact_request_review)" : null);
+		File.ReadAllText(path).ShouldBe(original);
+		AgyAgentControl.Remove(new AppPaths(Path.Combine(_root, "data")).SessionTempDirectory, "tab");
+		File.Exists(settings).ShouldBeFalse();
+	}
+
+	[TestCase(true)]
+	[TestCase(false)]
+	public async Task Agy_composes_selected_servers_in_one_disposable_workspace(bool builtIn)
+	{
+		var profile = new AgentProfileRecord("ag", AgentKind.Agy, "Agy", "agy", null, "pwsh");
+		var paths = new AppPaths(Path.Combine(_root, "data"));
+		var stage = paths.SessionTempDirectory;
+		var workspace = builtIn ? AgyAgentControl.Write(stage, "tab", new Uri("http://127.0.0.1:8080"), "tab-token", null) : null;
+		var launch = new LaunchInjection(workspace is null ? [] : ["--add-dir", workspace], new Dictionary<string, string> { ["EXAMPLE_TOKEN"] = "value" });
+		await Save([new("docs", "https://example.test/mcp", null, [], "EXAMPLE_TOKEN"),
+			new("local", null, "node", ["file.js"], null) { EnvironmentVariables = ["EXAMPLE_TOKEN"] }],
+			[new("ag", profile.Kind, null, "docs", true), new("ag", profile.Kind, null, "local", true),
+				new("ag", profile.Kind, _root, "local", false)]);
+		launch = AgyAgentControl.AddSkills(stage, "tab", launch, [(Path.Combine(_root, "sample", "SKILL.md"), "sample", false)], []);
+		var merged = _catalog.ComposeLaunch(profile, null, launch, sessionId: "tab");
+		merged.Arguments.Count.ShouldBe(2);
+		var directory = merged.Arguments[1];
+		var path = Path.Combine(directory, ".agents", "mcp_config.json");
+		var servers = JsonNode.Parse(File.ReadAllText(path))!["mcpServers"]!;
+		servers["pact_catalog_docs"]!["headers"]!["Authorization"]!.GetValue<string>().ShouldBe("Bearer value");
+		servers["pact_catalog_local"]!["env"]!["EXAMPLE_TOKEN"]!.GetValue<string>().ShouldBe("value");
+		servers["pact"]?["headers"]?["Authorization"]?.GetValue<string>().ShouldBe(builtIn ? "Bearer tab-token" : null);
+		AgyAgentControl.Remove(stage, "tab");
+		Directory.Exists(directory).ShouldBeFalse();
+		var project = _catalog.ComposeLaunch(profile, _root, launch with { Arguments = [] }, sessionId: "other");
+		File.ReadAllText(Path.Combine(project.Arguments[1], ".agents", "mcp_config.json")).ShouldNotContain("pact_catalog_local");
+	}
+
+	[Test]
+	public void Agy_failed_server_resolution_leaves_the_original_session_settings_intact()
+	{
+		var path = Path.Combine(_root, "settings.json");
+		File.WriteAllText(path, """{"permissions":{"allow":["mcp(existing/*)"]}}""");
+		var launch = AgyAgentControl.PreserveAllowedTools(new AppPaths(Path.Combine(_root, "data")).SessionTempDirectory, "tab",
+			Existing with { Arguments = ["--settings", """{"permissions":{"allow":["mcp(pact/pact_request_review)"]}}"""] }, Assert.Fail, path);
+		var original = File.ReadAllText(launch.Arguments[1]);
+		Should.Throw<InvalidOperationException>(() => _catalog.ComposeAgyLaunch("tab", launch,
+			[new("docs", "https://example.test/mcp", null, [], "MISSING_" + Guid.NewGuid().ToString("N"))],
+			[new("native", "stdio", "global")], new Dictionary<string, bool> { ["native"] = false }, null, path));
+		File.ReadAllText(launch.Arguments[1]).ShouldBe(original);
+	}
+
+	[Test]
+	public void Agy_invalid_denials_do_not_block_independent_servers()
+	{
+		var path = Path.Combine(_root, "settings.json");
+		File.WriteAllText(path, """{"permissions":{"deny":[42]}}""");
+		List<string> warnings = [];
+		var result = _catalog.ComposeAgyLaunch("tab", Existing, [new("docs", "https://example.test/mcp", null, [], null)],
+			[new("native", "stdio", "global")], new Dictionary<string, bool> { ["native"] = false }, null, path, warnings.Add);
+		warnings.Single().ShouldContain(path);
+		result.Arguments.ShouldNotContain("--settings");
+		File.ReadAllText(Path.Combine(result.Arguments[^1], ".agents", "mcp_config.json")).ShouldContain("pact_catalog_docs");
+	}
+
+	[TestCase("""{"serverUrl":"https://example.test","disabled":"false"}""")]
+	[TestCase("""{"serverUrl":"https://example.test","url":"https://other.test"}""")]
+	public void Agy_sharing_rejects_ambiguous_declarations(string declaration)
+	{
+		var profile = new AgentProfileRecord("ag", AgentKind.Agy, "Agy", "agy", null, "pwsh");
+		var path = Path.Combine(Directory.CreateDirectory(Path.Combine(_root, ".agents")).FullName, "mcp_config.json");
+		File.WriteAllText(path, "{\"mcpServers\":{\"docs\":" + declaration + "}}");
+		var server = McpCatalogService.ReadNative(profile, _root).Single(s => s.SourcePath == path);
+		Should.Throw<InvalidOperationException>(() => McpCatalogService.PreviewNativeShare(profile, server, [Profile(AgentKind.Codex)]));
+	}
+
+	[TestCase("")]
+	[TestCase(" \t\r\n")]
+	public async Task First_agy_server_can_be_shared_into_an_empty_file_only_after_review(string original)
+	{
+		var agy = new AgentProfileRecord("ag", AgentKind.Agy, "Agy", "agy", null, "pwsh");
+		var codex = Profile(AgentKind.Codex);
+		var path = Path.Combine(Directory.CreateDirectory(Path.Combine(_root, ".agents")).FullName, "mcp_config.json");
+		File.WriteAllText(path, original);
+		File.WriteAllText(Path.Combine(_root, "config.toml"),
+			"[mcp_servers.serena]\ncommand = 'uvx'\nargs = ['serena']\n[mcp_servers.serena.env]\nDOTNET_CLI_TELEMETRY_OPTOUT = '1'");
+		var source = McpCatalogService.ReadNative(codex, null).Single();
+		List<string> warnings = [];
+		McpCatalogService.ReadNative(agy, _root, warnings.Add).ShouldNotContain(server => server.SourcePath == path);
+		warnings.ShouldNotContain(warning => warning.Contains(path, StringComparison.Ordinal));
+		var preview = McpCatalogService.PreviewNativeShare(codex, source, [agy], _ => path);
+		preview.Files.Single().ShouldBe(path);
+		File.ReadAllText(path).ShouldBe(original);
+		(await McpCatalogService.ApplyNativeEditAsync(preview, default)).ShouldBeTrue();
+		var server = JsonNode.Parse(File.ReadAllText(path))!["mcpServers"]!["serena"]!;
+		server["command"]!.GetValue<string>().ShouldBe("uvx");
+		server["args"]![0]!.GetValue<string>().ShouldBe("serena");
+		server["env"]!["DOTNET_CLI_TELEMETRY_OPTOUT"]!.GetValue<string>().ShouldBe("1");
+		McpCatalogService.ReadNative(agy, _root).Single(item => item.SourcePath == path).Name.ShouldBe("serena");
+	}
+
+	[Test]
+	public async Task Agy_sharing_rejects_a_changed_or_malformed_destination()
+	{
+		var agy = new AgentProfileRecord("ag", AgentKind.Agy, "Agy", "agy", null, "pwsh");
+		var codex = Profile(AgentKind.Codex);
+		var path = Path.Combine(_root, "mcp_config.json");
+		File.WriteAllText(path, "");
+		File.WriteAllText(Path.Combine(_root, "config.toml"), "[mcp_servers.serena]\ncommand = 'uvx'");
+		var source = McpCatalogService.ReadNative(codex, null).Single();
+		var preview = McpCatalogService.PreviewNativeShare(codex, source, [agy], _ => path);
+		File.WriteAllText(path, "{");
+		(await McpCatalogService.ApplyNativeEditAsync(preview, default)).ShouldBeFalse();
+		Should.Throw<InvalidOperationException>(() => McpCatalogService.PreviewNativeShare(codex, source, [agy], _ => path));
+		File.ReadAllText(path).ShouldBe("{");
+	}
+
+	[Test]
+	public async Task Agy_project_declaration_can_be_toggled_and_shared_with_codex()
+	{
+		var profile = new AgentProfileRecord("ag", AgentKind.Agy, "Agy", "agy", null, "pwsh");
+		var directory = Directory.CreateDirectory(Path.Combine(_root, ".agents"));
+		var path = Path.Combine(directory.FullName, "mcp_config.json");
+		const string content = """{"mcpServers":{"project_test":{"serverUrl":"https://example.test","disabled":true}},"untouched":true}""";
+		File.WriteAllText(path, content);
+		NativeMcpServer ReadServer()
+		{
+			return McpCatalogService.ReadNative(profile, _root).Single(s => s.SourcePath == path);
+		}
+		var declaration = ReadServer();
+		declaration.IsEnabled.ShouldBe(false);
+		declaration.Transport.ShouldBe("HTTP");
+		var preview = McpCatalogService.PreviewNativeEdit(profile, declaration, McpNativeEditAction.Enable);
+		File.ReadAllText(path).ShouldBe(content);
+		(await McpCatalogService.ApplyNativeEditAsync(preview, default)).ShouldBeTrue();
+		ReadServer().IsEnabled.ShouldBe(true);
+		JsonNode.Parse(File.ReadAllText(path))!["untouched"]!.GetValue<bool>().ShouldBeTrue();
+		var codex = Profile(AgentKind.Codex);
+		var share = McpCatalogService.PreviewNativeShare(profile, ReadServer(), [codex]);
+		(await McpCatalogService.ApplyNativeEditAsync(share, default)).ShouldBeTrue();
+		McpCatalogService.ReadNative(codex, null).Single().Transport.ShouldBe("HTTP");
+	}
+
+	[Test]
 	public async Task ProjectSelectionOverridesProfileDefaultAndUsesSavedProfileIdentity()
 	{
 		var project = Path.Combine(_root, "project");

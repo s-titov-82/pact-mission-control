@@ -872,7 +872,7 @@ internal sealed partial class MainWindow : Window, IDisposable
 	private async Task OpenSkillCatalogAsync(string? mappingProject)
 	{
 		var model = EngineProbeController.ViewModel;
-		var profiles = model.ShellProfiles.Where(p => p.Kind is AgentKind.Claude or AgentKind.Codex).ToArray();
+		var profiles = model.ShellProfiles.Where(p => p.Kind is AgentKind.Claude or AgentKind.Codex or AgentKind.Agy).ToArray();
 		var projects = model.Workspaces.Concat(model.PausedWorkspaces).Select(p => p.RootPath).ToArray();
 		using var catalog = new SkillCatalogWindow(EngineProbeController.Paths, profiles, projects,
 			mappingProject ?? model.SelectedWorkspace?.RootPath, openCatalog: mappingProject is null);

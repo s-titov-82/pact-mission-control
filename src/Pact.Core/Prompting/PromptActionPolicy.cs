@@ -26,7 +26,7 @@ public static class PromptActionPolicy
 	public static bool CanTarget(PromptActionType type, AgentKind kind) =>
 		Normalize(type) switch
 		{
-			PromptActionType.Prompt => kind is AgentKind.Codex or AgentKind.Claude or AgentKind.Hermes,
+			PromptActionType.Prompt => kind is AgentKind.Codex or AgentKind.Claude or AgentKind.Hermes or AgentKind.Agy,
 			PromptActionType.TerminalCommand => kind is AgentKind.Pwsh or AgentKind.Custom,
 			_ => false
 		};

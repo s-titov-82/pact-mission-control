@@ -31,6 +31,25 @@ public sealed class ReviewProfilesSectionViewModelTests : IDisposable
 	}
 
 	[Test]
+	public async Task Antigravity_reviewer_round_trips_effort_without_inheriting_other_agents_models()
+	{
+		var section = await CreateLoadedSectionAsync(
+			"""[{"id":"r","kind":"claude","commandTemplate":"claude --model opus"}]""");
+		var item = section.Items.Single().ShouldBeOfType<ReviewProfileItemViewModel>();
+		item.KindOptions.ShouldContain(AgentKind.Agy);
+		item.Kind = AgentKind.Agy;
+		item.ModelOptions.ShouldNotContain("opus");
+		item.CommandTemplate.ShouldBe("agy");
+		item.SelectedEffort = "high";
+		(await section.SaveAsync(CancellationToken.None)).ShouldBeTrue();
+		await section.LoadAsync(CancellationToken.None);
+		item = section.Items.Single().ShouldBeOfType<ReviewProfileItemViewModel>();
+		item.Kind.ShouldBe(AgentKind.Agy);
+		item.CommandTemplate.ShouldBe("agy --effort high");
+		item.SelectedEffort.ShouldBe("high");
+	}
+
+	[Test]
 	public async Task SavingCustomCommandPreservesItsArguments()
 	{
 		const string command = "my-wrapper --profile work --model internal";

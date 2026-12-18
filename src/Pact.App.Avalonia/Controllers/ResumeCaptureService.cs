@@ -58,8 +58,9 @@ internal sealed class ResumeCaptureService(
 			session.Record.Id,
 			out _,
 			out _)
-		&& session.Record.Kind is AgentKind.Codex or AgentKind.Claude
-		&& !AgentResumeCommandExtractor.IsConcreteResumeCommand(session.Record.ResumeCommand);
+		&& (session.Record.Kind == AgentKind.Agy
+			|| (session.Record.Kind is AgentKind.Codex or AgentKind.Claude
+				&& !AgentResumeCommandExtractor.IsConcreteResumeCommand(session.Record.ResumeCommand)));
 
 	private async Task<string?> CaptureResumeCommandUnderDeadlineAsync(
 		SessionViewModel session,
@@ -72,13 +73,33 @@ internal sealed class ResumeCaptureService(
 			if (!_runtimeCoordinator.TryGetActiveController(
 					session.Record.Id,
 					out var runtime,
-					out _))
+					out var controller))
 			{
 				return null;
 			}
 
 			await showSessionTerminalAsync(session);
-			if (await TrySaveResumeCommandFromRecentOutputAsync(session, runtime, cancellationToken))
+			// Agy can switch conversations with /resume or /clear. Only trust the new exit line.
+			if (session.Record.Kind == AgentKind.Agy)
+			{
+				if (controller.HasChildExited)
+				{
+					if (!await TrySaveResumeCommandFromRecentOutputAsync(session, runtime, cancellationToken))
+					{
+						await Task.Delay(TimeSpan.FromMilliseconds(300), _timeProvider, cancellationToken);
+						await TrySaveResumeCommandFromRecentOutputAsync(session, runtime, cancellationToken);
+					}
+					return null;
+				}
+				// Enter on a trust or permission prompt would approve the selected action.
+				if (!_viewModel.TerminalTabStatuses.TryGetScreenState(session.Record.Id, out var state)
+					|| state.InputRequested || state.IsBusy || state.PromptIsEmpty == false || state.StablePromptIsEmpty != true)
+				{
+					return null;
+				}
+				runtime.ClearRecentOutput();
+			}
+			else if (await TrySaveResumeCommandFromRecentOutputAsync(session, runtime, cancellationToken))
 			{
 				return null;
 			}
@@ -94,16 +115,24 @@ internal sealed class ResumeCaptureService(
 				return null;
 			}
 
+			var finalRead = false;
 			while (true)
 			{
 				cancellationToken.ThrowIfCancellationRequested();
-				if (await TrySaveResumeCommandFromRecentOutputAsync(session, runtime, cancellationToken))
+				if (await TrySaveResumeCommandFromRecentOutputAsync(session, runtime, cancellationToken)
+					|| finalRead
+					|| !_runtimeCoordinator.TryGetRuntime(session.Record.Id, out var current)
+					|| !ReferenceEquals(current, runtime))
 				{
 					return null;
 				}
 
+				// Empty Agy conversations can exit without a resume line. ConPTY
+				// may retain the pipe until disposal. Drain queued final chunks
+				// briefly, then keep the previous command and proceed with shutdown.
+				finalRead = session.Record.Kind == AgentKind.Agy && controller.HasChildExited;
 				await Task.Delay(
-					TimeSpan.FromMilliseconds(100),
+					TimeSpan.FromMilliseconds(finalRead ? 300 : 100),
 					_timeProvider,
 					cancellationToken);
 			}
@@ -119,7 +148,9 @@ internal sealed class ResumeCaptureService(
 	private readonly record struct ResumeCaptureCancellation(
 		CancellationToken Deadline,
 		CancellationToken Caller);
-	private async Task<bool> TrySaveResumeCommandFromRecentOutputAsync(
+
+	/// <summary>Reads the final output of a detached session, including a user-initiated /exit.</summary>
+	public async Task<bool> TrySaveResumeCommandFromRecentOutputAsync(
 		SessionViewModel session,
 		SessionRuntime runtime,
 		CancellationToken cancellationToken)
@@ -135,7 +166,8 @@ internal sealed class ResumeCaptureService(
 			? extracted
 			: AgentResumeCommandExtractor.SetResumeCommandId(
 				session.Record.ResumeCommand,
-				resumeId);
+				resumeId,
+				session.Record.Kind);
 		if (string.IsNullOrWhiteSpace(resumeCommand)
 			|| !AgentResumeCommandExtractor.IsConcreteResumeCommand(resumeCommand))
 		{

@@ -24,6 +24,11 @@ public sealed record SkillActivationState(bool DefaultEnabled, bool EffectiveEna
 	/// <summary>The source choice for this scope, independent of a child exception.</summary>
 	public SkillMode SourceMode { get; init; }
 
+	/// <summary>Whether an enabled choice is missing a discovery link for the selected profile.</summary>
+	public bool NeedsConnection { get; init; }
+
+	internal bool HasNativeEntry { get; init; }
+
 	/// <summary>The folder whose rule supplies the effective choice, when folder inheritance applies.</summary>
 	public string? OriginDirectory { get; init; }
 }

@@ -28,6 +28,7 @@ internal sealed class FakeTerminalBackend : ITerminalBackend
 	public TaskCompletionSource? StartBlocker { get; set; }
 	public Exception? StartFailure { get; set; }
 	public int? ProcessId { get; set; }
+	public bool HasChildExited { get; set; }
 	public void EmitOutput(string text) => _output.Writer.TryWrite(System.Text.Encoding.UTF8.GetBytes(text));
 	public void CompleteOutput() => _output.Writer.TryComplete();
 

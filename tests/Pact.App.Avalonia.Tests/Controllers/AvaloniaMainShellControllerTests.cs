@@ -4435,6 +4435,66 @@ public sealed class AvaloniaMainShellControllerTests
 	}
 
 	[Test]
+	public async Task ShutdownCapturesAnAlreadyExitedAgyWithoutSendingAnotherExit()
+	{
+		await using ControllerFixture fixture = new(firstResumeCommand: "agy --continue", firstKind: AgentKind.Agy);
+		await fixture.Controller.InitializeAsync(new Uri("file:///terminal.html"), CancellationToken.None);
+		var backend = fixture.Backends[0];
+		backend.EmitOutput("agy --conversation=f94ff02a-d8c8-458b-9360-9a8f5d886161\r\n");
+		await backend.FirstOutputProcessed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+		backend.HasChildExited = true;
+		await fixture.Controller.ShutdownAsync();
+		backend.Inputs.ShouldBeEmpty();
+		fixture.ViewModel.Sessions[0].Record.ResumeCommand.ShouldNotBeNull().ShouldContain("f94ff02a-d8c8-458b-9360-9a8f5d886161");
+	}
+
+	[Test]
+	public async Task ShutdownDoesNotWaitForAnAgyResumeLineAfterTheChildExitedWithAnOpenPipe()
+	{
+		const string old = "agy --conversation 019f6050-35a4-7951-9748-47239487c08d";
+		ManualTimeProvider time = new();
+		await using ControllerFixture fixture = new(firstResumeCommand: old, firstKind: AgentKind.Agy, timeProvider: time);
+		await fixture.Controller.InitializeAsync(new Uri("file:///terminal.html"), CancellationToken.None);
+		var backend = fixture.Backends[0];
+		var session = fixture.ViewModel.Sessions[0];
+		fixture.Host.RaiseScreenSnapshotReceived(session.Record.Id,
+			"──────────────────────────────\n>\n──────────────────────────────\n? for shortcuts", stable: true);
+		await fixture.Controller.GetEventTasks().WaitForIdleAsync();
+		backend.InputWritten = input => backend.HasChildExited = input == "\r";
+		var enter = time.WaitForTimerCreatedAsync(TimeSpan.FromMilliseconds(75));
+		var drain = time.WaitForTimerCreatedAsync(TimeSpan.FromMilliseconds(300));
+		var shutdown = fixture.Controller.ShutdownAsync();
+		await enter.WaitAsync(TimeSpan.FromSeconds(5));
+		time.Advance(TimeSpan.FromMilliseconds(75));
+		await drain.WaitAsync(TimeSpan.FromSeconds(5));
+		time.Advance(TimeSpan.FromMilliseconds(300));
+		await shutdown.WaitAsync(TimeSpan.FromSeconds(5));
+		backend.StopStarted.Task.IsCompleted.ShouldBeTrue();
+		session.Record.ResumeCommand.ShouldBe(old);
+	}
+
+	[Test]
+	public async Task ShutdownCapturesTheCurrentAgyConversationAfterSwitchingInTheTerminal()
+	{
+		const string old = "agy-personal --mode plan --conversation=019f6050-35a4-7951-9748-47239487c08d";
+		await using ControllerFixture fixture = new(firstResumeCommand: old, firstKind: AgentKind.Agy);
+		await fixture.Controller.InitializeAsync(new Uri("file:///terminal.html"), CancellationToken.None);
+		var backend = fixture.Backends[0];
+		backend.EmitOutput("agy --conversation=019f6050-35a4-7951-9748-47239487c08d\r\n");
+		await backend.FirstOutputProcessed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+		fixture.Host.RaiseScreenSnapshotReceived(fixture.ViewModel.Sessions[0].Record.Id,
+			"──────────────────────────────\n>\n──────────────────────────────\n? for shortcuts", stable: true);
+		await fixture.Controller.GetEventTasks().WaitForIdleAsync();
+		backend.ExitResponse = "Resume with -c (or command below):\r\nagy --conversation=f94ff02a-d8c8-458b-9360-9a8f5d886161\r\n";
+
+		await fixture.Controller.ShutdownAsync();
+
+		backend.Inputs.ShouldContain("/exit");
+		fixture.ViewModel.Sessions[0].Record.ResumeCommand.ShouldBe(
+			"agy-personal --mode plan --conversation f94ff02a-d8c8-458b-9360-9a8f5d886161");
+	}
+
+	[Test]
 	public async Task ShutdownCapturesExtractedResumeCommandWhenSavedCommandIsEmpty()
 	{
 		await using ControllerFixture fixture = new(firstResumeCommand: string.Empty);

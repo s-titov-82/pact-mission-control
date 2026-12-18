@@ -21,7 +21,7 @@ public static class AgentResetCommands
 	{
 		command = kind switch
 		{
-			AgentKind.Claude => "/clear",
+			AgentKind.Claude or AgentKind.Agy => "/clear",
 			AgentKind.Codex => "/new",
 			_ => null
 		};

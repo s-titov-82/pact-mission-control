@@ -12,7 +12,7 @@ one place.
 
 ## What it does
 
-- Runs visible Codex, Claude, PowerShell, and custom terminal sessions
+- Runs visible Codex, Claude, Antigravity CLI (agy), PowerShell, and custom terminal sessions
   through the bundled Windows ConPTY and xterm.js.
 - Keeps live sessions running while you switch between terminals, project
   Markdown, notes, and native WebView2 browser tabs.
@@ -68,7 +68,7 @@ an Internet connection is required only when a prerequisite must be downloaded.
 
 Coding-agent CLIs are not bundled. Install each CLI you intend to use and make
 its command available on `PATH`; the starter profiles call `codex`, `claude`,
-and `pwsh`. The built-in PowerShell profile therefore also requires
+`agy`, and `pwsh`. The built-in PowerShell profile therefore also requires
 PowerShell 7.
 
 Contributors also need the .NET 10 SDK, Node.js 22 or newer, and PowerShell 7.
@@ -141,6 +141,39 @@ absolute profile when evaluating the application:
 
 Only one process can own a data root at a time.
 
+### Antigravity CLI
+
+Choose **Antigravity (agy)** in a project or ROOT. If you already have a saved
+profile list, add a profile under **Settings → Agents → Terminal profiles**,
+enter a display name, choose **Agy** as the terminal type and save.
+Answer the workspace trust question in ordinary terminal tabs. When starting
+an Agy reviewer, Pact confirms the prompt once if **Yes, I trust this folder**
+is already selected and you have not typed in the tab.
+
+On a graceful pause, restart or shutdown, Pact sends `/exit` at a confirmed
+empty prompt and captures the conversation ID. A manual `/exit` also works.
+Each tab then resumes with `agy --conversation <id>`.
+Until Pact captures an ID, the preset uses `agy --continue`, which can open
+the same conversation in two tabs sharing a directory. Use `/resume` to choose another.
+With agent control enabled, open `/mcp` to check the Pact connection. To add
+Antigravity to an existing reviewer list, choose **Settings → Reviews → Reviewers**
+and add an **Agy** profile. New installations include the reviewer ID `agy`.
+
+The reviewer model list comes from `agy models`. The usage panel shows each
+model family's five-hour and weekly limits from `agy usage --json`.
+For external skills, **Apply** writes package paths to Antigravity's
+`~/.gemini/config/skills.json` or the project's `.agents/skills.json`. These
+skills also work outside Pact. Click **On** again to restore missing entries.
+Pact passes folder overrides, exclusions and additional servers through
+`--add-dir`. Native MCP declarations
+can be edited in the catalog with a preview. The temporary MCP file under
+`Temp/Session` can contain the session's bearer token and resolved credentials
+for selected third-party servers. Keep the data root private. Pact revokes its
+own token and removes the file when the session stops.
+At launch and resume, Pact adds session-only permission for the three review
+tools to Agy's saved allow list. If your
+command already supplies `--settings`, Pact keeps it and leaves approvals to you.
+
 ## Pact guidance inside agent sessions
 
 When Pact starts or resumes a Codex or Claude terminal, it preserves the selected
@@ -156,7 +189,7 @@ a visible session for observing startup and MCP initialization.
 
 Open **⚙ Skills** beside the settings gear in the main window or at the
 top of the Settings sidebar. The catalog reads `~/.agents/skills` and the native
-Codex and Claude skill directories, including links into a team checkout.
+Codex, Claude and Antigravity skill directories, including links into a team checkout.
 On **Catalog**, expand a source to see its skills. Use **Add a skill source**
 to browse a repository folder or public GitHub URL. Select a package to read
 its files. An existing shared installation offers **Link update source…** for
@@ -232,6 +265,13 @@ agent's own connection permissions. Claude merges server denials from user,
 project and project-local configuration. The catalog identifies matching files.
 In Claude, **On** cannot override a native denial. Codex project-only rules are
 applied when the project's configuration is explicitly trusted and in scope.
+
+For Agy, enable a global server in **Catalog**, set **Default** to **Off**
+and select **On** for the folders that need it. Global **Off** denies tool
+calls. Agy may still start the server and list it in `/mcp`. A global declaration
+takes precedence over a project declaration with the same name. For project-only
+servers launched from the project root, Pact overrides `disabled` in the session
+workspace. Profiles with their own `--settings` keep control of native MCP rules.
 
 If the native file changes during an edit, **Review changes** keeps the draft
 and picks up unrelated writes. A change to the same server requires reviewing

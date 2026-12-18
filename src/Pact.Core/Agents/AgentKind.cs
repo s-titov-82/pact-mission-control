@@ -25,5 +25,8 @@ public enum AgentKind
 
 	/// <summary>A user-defined profile whose behavior is not known in advance;
 	/// treated with the conservative default terminal handling.</summary>
-	Custom
+	Custom,
+
+	/// <summary>Google Antigravity CLI, launched in its interactive terminal mode.</summary>
+	Agy
 }

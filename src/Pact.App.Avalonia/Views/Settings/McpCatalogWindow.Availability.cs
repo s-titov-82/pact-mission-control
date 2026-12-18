@@ -152,12 +152,14 @@ internal sealed partial class McpCatalogWindow
 				var label = $"{(server.IsNative ? server.Id + " (native)" : server.Id)} — {profile.Profile.DisplayName}";
 				var nativeName = server.IsNative ? server.Id : ownsOrigin ? server.Definition!.NativeOrigin!.Name : null;
 				var matching = native[profile].Where(item => item.Name == nativeName && (!scope.IsFolder || item.ProjectDirectory is null))
-					.OrderByDescending(item => item.ProjectDirectory is not null)
+					.OrderByDescending(item => profile.Profile.Kind == AgentKind.Agy ? item.ProjectDirectory is null : item.ProjectDirectory is not null)
 					.ThenByDescending(item => Path.GetFileName(item.SourcePath) == ".claude.json").FirstOrDefault();
+				var agyGlobal = profile.Profile.Kind == AgentKind.Agy && matching is { ProjectDirectory: null };
 				var nativeBlocker = profile.Profile.Kind == AgentKind.Claude && matching?.IsEnabled == false ? matching.BlockingSettings : null;
 				var untrustedProject = server.IsNative && scope.Directory is not null && !scope.IsFolder && profile.Profile.Kind == AgentKind.Codex &&
 					!missingDeclaration && !native[profile].Any(item => item.Name == server.Id && item.IsProjectConfigurationTrusted);
-				var choice = CreateMappingChoice(key, saved, current, label, inheritedLabel, missingDeclaration, nativeBlocker, untrustedProject);
+				var choice = CreateMappingChoice(key, saved, current, label, inheritedLabel, missingDeclaration, nativeBlocker, untrustedProject,
+					agyGlobal, agyGlobal && matching?.IsEnabled == false);
 				Grid.SetColumn(choice, i + 1);
 				row.Children.Add(choice);
 			}
@@ -165,13 +167,21 @@ internal sealed partial class McpCatalogWindow
 	}
 
 	private StackPanel CreateMappingChoice(MappingKey key, bool? saved, bool? current, string label, string inherited,
-		bool missingDeclaration, string? nativeBlocker, bool untrustedProject)
+		bool missingDeclaration, string? nativeBlocker, bool untrustedProject, bool agyGlobal, bool agyDisabled)
 	{
 		var cell = new StackPanel { Spacing = 2 };
 		var choices = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
 		var inheritedStatus = new TextBlock { Text = $"Inherited: {inherited}", IsVisible = current is null };
 		cell.Children.Add(choices);
 		cell.Children.Add(inheritedStatus);
+		if (agyGlobal)
+		{
+			cell.Children.Add(new TextBlock
+			{
+				Text = agyDisabled ? "Enable in Agy first" : "Off blocks tool calls only",
+				TextWrapping = TextWrapping.Wrap
+			});
+		}
 		if (missingDeclaration || nativeBlocker is not null || untrustedProject)
 		{
 			var notice = new TextBlock
@@ -185,7 +195,7 @@ internal sealed partial class McpCatalogWindow
 		foreach (var mode in new bool?[] { true, false, null })
 		{
 			var caption = MappingLabel(mode);
-			var available = mode is null || !missingDeclaration && !untrustedProject && (mode != true || nativeBlocker is null);
+			var available = mode is null || !missingDeclaration && !untrustedProject && (mode != true || nativeBlocker is null && !agyDisabled);
 			var button = new ToggleButton { Content = caption, IsChecked = mode == current, IsEnabled = available, Padding = new Thickness(8, 3) };
 			AutomationProperties.SetName(button, $"{caption}: {label}");
 			ToolTip.SetTip(button, mode is null ? $"Inherit: {inherited}" : label);

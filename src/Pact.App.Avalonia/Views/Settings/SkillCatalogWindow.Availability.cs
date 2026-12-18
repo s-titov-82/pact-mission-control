@@ -309,6 +309,11 @@ internal sealed partial class SkillCatalogWindow
 						var key = new MatrixKey(profile.Id, file ?? "", scope);
 						try
 						{
+							if (file != null && profile.Kind == AgentKind.Agy && _activation.IsAgyPrioritySkill(file))
+							{
+								result.Add(new(row, source, profile, key, null, "Always on in Antigravity CLI", null));
+								continue;
+							}
 							if (file != null && !_activation.CanConfigureMember(profile, row.SourceGroup, file, scope.IsFolder ? null : project, _profiles))
 							{
 								result.Add(new(row, source, profile, key, null, SkillActivationService.PrivateSkillMessage, null));
@@ -350,8 +355,8 @@ internal sealed partial class SkillCatalogWindow
 			_matrixRows.Children.Add(new TextBlock
 			{
 				Text = _profiles.Length == 0
-				? "Add a Codex or Claude launch profile to configure availability."
-				: "Add a source in Catalog to configure availability."
+					? "Add a Codex, Claude or Antigravity launch profile to configure availability."
+					: "Add a source in Catalog to configure availability."
 			});
 			return;
 		}
@@ -368,6 +373,14 @@ internal sealed partial class SkillCatalogWindow
 			_matrixRows.Children.Add(new TextBlock
 			{
 				Text = "Codex project visibility overrides apply when launching through Pact. Direct CLI launches use native skill discovery.",
+				TextWrapping = TextWrapping.Wrap
+			});
+		}
+		if (_profiles.Any(p => p.Kind == AgentKind.Agy))
+		{
+			_matrixRows.Children.Add(new TextBlock
+			{
+				Text = "Antigravity loads external skills from skills.json. Click On again to restore missing entries, then Apply. Folder rules apply on launch through Pact.",
 				TextWrapping = TextWrapping.Wrap
 			});
 		}
@@ -548,9 +561,11 @@ internal sealed partial class SkillCatalogWindow
 			{
 				_matrixNotice = null;
 				ClearMatrixPruneNotice();
+				var reconnect = mode == SkillMode.Enabled && !cell.Key.Scope.IsFolder &&
+					cells.Any(c => c.State is { NeedsConnection: true } state && (!group || state.ExplicitMode == SkillMode.Inherit));
 				if (group)
 				{
-					if (mode == cell.SourceMode)
+					if (mode == cell.SourceMode && !reconnect)
 					{
 						_sourceDraft.Remove(key);
 					}
@@ -559,7 +574,7 @@ internal sealed partial class SkillCatalogWindow
 						_sourceDraft[key] = new(cell.Profile, cell.Source, cell.Key.Project, mode, cell.Key.Scope.IsFolder);
 					}
 				}
-				else if (mode == cell.State!.ExplicitMode)
+				else if (mode == cell.State!.ExplicitMode && !reconnect)
 				{
 					_matrixDraft.Remove(cell.Key);
 				}

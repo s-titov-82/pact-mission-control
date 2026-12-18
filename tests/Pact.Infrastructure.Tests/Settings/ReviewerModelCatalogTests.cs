@@ -4,6 +4,15 @@ namespace Pact.Infrastructure.Tests.Settings;
 
 public sealed class ReviewerModelCatalogTests
 {
+	[Test]
+	public void Agy_reads_unique_cli_identifiers_and_skips_diagnostics_and_unsafe_values()
+	{
+		ReviewerModelCatalog catalog = new();
+		catalog.SetAgyModels("Fetching available models...\r\ngemini-4-neon-high\tGemini 4 Neon (High)\r\n"
+			+ "bad;command\tUnsafe\ngemini-4-neon-high\tDuplicate\nclaude-sonnet-5-5-medium\tClaude Sonnet");
+		catalog.Models(AgentKind.Agy).ShouldBe(["gemini-4-neon-high", "claude-sonnet-5-5-medium"]);
+	}
+
 	[TestCase("{")]
 	[TestCase("""{"models":"unsupported"}""")]
 	public async Task MalformedCacheKeepsDefaultChoicesAvailable(string json)

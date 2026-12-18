@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Pact.Core.AgentControl;
 using Pact.Core.Agents;
 
 namespace Pact.Infrastructure.AgentControl;
@@ -8,7 +9,9 @@ public sealed partial class McpCatalogService
 {
 	/// <summary>Returns whether the profile uses native inputs the catalog can identify and override for a single launch.</summary>
 	public static bool SupportsNativeManagement(AgentProfileRecord profile) =>
-		Supports(profile) && !NativeOverridePattern().IsMatch(profile.CommandTemplate);
+		Supports(profile) && (profile.Kind == AgentKind.Agy
+			? AgentControlArgumentTemplates.For(profile.Kind, profile.CommandTemplate)!.Contains("--settings")
+			: !NativeOverridePattern().IsMatch(profile.CommandTemplate));
 
 	/// <summary>Identifies ordinary file-backed server names that can be targeted without affecting Pact's own connection.</summary>
 	public static bool IsConfigurableNativeName(string? name) => name is not null && NativeNamePattern().IsMatch(name) &&
@@ -24,7 +27,7 @@ public sealed partial class McpCatalogService
 			return false;
 		}
 		var declaration = native.Where(candidate => candidate.Name == origin.Name)
-			.OrderByDescending(candidate => candidate.ProjectDirectory is not null)
+			.OrderByDescending(candidate => profile.Kind == AgentKind.Agy ? candidate.ProjectDirectory is null : candidate.ProjectDirectory is not null)
 			.ThenByDescending(candidate => Path.GetFileName(candidate.SourcePath) == ".claude.json").FirstOrDefault();
 		return declaration is not null && StringComparer.OrdinalIgnoreCase.Equals(declaration.SourcePath, origin.SourcePath) &&
 			StringComparer.OrdinalIgnoreCase.Equals(declaration.ProjectDirectory, origin.ProjectDirectory);

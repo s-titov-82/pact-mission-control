@@ -39,6 +39,16 @@ public static partial class AgentResumeCommandExtractor
 
 	private static readonly Regex ClaudeResumeCommandRegex = CreateClaudeResumeCommandRegex();
 
+	// Unlike Claude, agy requires an ID after --resume. Only --continue works without one.
+	[GeneratedRegex(@"^(?<prefix>\S[^\r\n]*?[ \t]+)(?:--continue|-c|(?:--conversation|--resume|-r)(?:[ \t]+|=)(?<id>[A-Za-z0-9][A-Za-z0-9._-]*))$")]
+	private static partial Regex AgyResumeCommandRegex();
+
+	// Output arrives in chunks. Never persist a partial UUID from an unfinished exit line.
+	[GeneratedRegex(@"(?<!\S)(?<command>agy(?:\.exe)?[ \t]+--conversation(?:=|[ \t]+)[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12})(?![\w.-])", RegexOptions.IgnoreCase)]
+	private static partial Regex AgyExitRegex();
+
+	internal static bool IsAgyResumeCommand(string command) => AgyResumeCommandRegex().IsMatch(command.Trim());
+
 	/// <summary>
 	/// Scans terminal output for a resume command.
 	/// </summary>
@@ -57,8 +67,17 @@ public static partial class AgentResumeCommandExtractor
 
 		var cleanOutput = AnsiEscapeRegex.Replace(output, string.Empty);
 
-		var command = CodexResumeRegex.Matches(cleanOutput)
-			.Concat(ClaudeResumeRegex.Matches(cleanOutput))
+		IEnumerable<Match> matches = agentKind switch
+		{
+			AgentKind.Agy => AgyExitRegex().Matches(cleanOutput),
+			AgentKind.Codex => CodexResumeRegex.Matches(cleanOutput),
+			AgentKind.Claude => ClaudeResumeRegex.Matches(cleanOutput),
+			null => CodexResumeRegex.Matches(cleanOutput)
+				.Concat(ClaudeResumeRegex.Matches(cleanOutput))
+				.Concat(AgyExitRegex().Matches(cleanOutput)),
+			_ => []
+		};
+		var command = matches
 			.OrderBy(match => match.Index)
 			.Select(match => ControlCharRegex.Replace(match.Groups["command"].Value, string.Empty).Trim())
 			.LastOrDefault(command => !string.IsNullOrWhiteSpace(command));
@@ -95,7 +114,8 @@ public static partial class AgentResumeCommandExtractor
 			AnsiEscapeRegex.Replace(command, string.Empty),
 			string.Empty);
 		return CodexResumeCommandRegex.IsMatch(cleanCommand)
-			|| ClaudeResumeCommandRegex.IsMatch(cleanCommand);
+			|| ClaudeResumeCommandRegex.IsMatch(cleanCommand)
+			|| AgyResumeCommandRegex().Match(cleanCommand.Trim()).Groups["id"].Success;
 	}
 
 	/// <summary>
@@ -110,6 +130,11 @@ public static partial class AgentResumeCommandExtractor
 		}
 
 		var cleanCommand = Clean(resumeCommand);
+		if (AgyResumeCommandRegex().Match(cleanCommand).Groups["id"] is { Success: true } id)
+		{
+			return id.Value;
+		}
+
 		var tokens = Tokenize(cleanCommand);
 		return tokens.Length >= 3
 			&& IsResumeMarker(tokens[^2])
@@ -142,7 +167,7 @@ public static partial class AgentResumeCommandExtractor
 	/// The rewritten command, preserving the user's own executable and flags rather than
 	/// regenerating them from the profile.
 	/// </returns>
-	public static string? SetResumeCommandId(string? resumeCommand, string? resumeId)
+	public static string? SetResumeCommandId(string? resumeCommand, string? resumeId, AgentKind? agentKind = null)
 	{
 		if (string.IsNullOrWhiteSpace(resumeCommand))
 		{
@@ -150,6 +175,12 @@ public static partial class AgentResumeCommandExtractor
 		}
 
 		var trimmed = Clean(resumeCommand);
+		if (agentKind == AgentKind.Agy && AgyResumeCommandRegex().Match(trimmed) is { Success: true } agy)
+		{
+			var suffix = string.IsNullOrWhiteSpace(resumeId) ? "--continue" : $"--conversation {Clean(resumeId)}";
+			return agy.Groups["prefix"].Value + suffix;
+		}
+
 		var tokens = Tokenize(trimmed);
 		if (tokens.Length < 2)
 		{

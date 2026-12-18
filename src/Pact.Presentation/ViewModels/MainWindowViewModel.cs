@@ -863,7 +863,7 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
 			sessionId,
 			session => session with
 			{
-				ResumeCommand = AgentResumeCommandExtractor.SetResumeCommandId(session.ResumeCommand, resumeId: null),
+				ResumeCommand = AgentResumeCommandExtractor.SetResumeCommandId(session.ResumeCommand, resumeId: null, session.Kind),
 				LastActiveAt = occurredAt
 			},
 			cancellationToken);

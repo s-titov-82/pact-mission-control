@@ -16,6 +16,7 @@ public sealed partial class McpCatalogService(AppPaths paths)
 {
 	private static readonly SemaphoreSlim SaveGate = new(1);
 	private readonly string _launchDirectory = Path.Combine(paths.SessionTempDirectory, "McpCatalog");
+	private readonly string _sessionRoot = paths.SessionTempDirectory;
 	private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
 	{
 		WriteIndented = true,
@@ -61,7 +62,8 @@ public sealed partial class McpCatalogService(AppPaths paths)
 	public static bool Supports(AgentProfileRecord profile)
 	{
 		ArgumentNullException.ThrowIfNull(profile);
-		return SkillActivationService.MatchesNativeExecutable(profile);
+		return SkillActivationService.MatchesNativeExecutable(profile)
+			&& (profile.Kind != AgentKind.Agy || string.IsNullOrWhiteSpace(profile.NativeConfigDirectory));
 	}
 
 	/// <summary>Tests whether a rule belongs to the saved profile and exact scope being edited.</summary>
@@ -102,7 +104,8 @@ public sealed partial class McpCatalogService(AppPaths paths)
 			Path.EndsInDirectorySeparator(folder) ? folder : folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
 	/// <summary>Appends configured servers while leaving the agent's native loading and permissions in effect.</summary>
-	public LaunchInjection ComposeLaunch(AgentProfileRecord profile, string? projectDirectory, LaunchInjection injection, string? workingDirectory = null)
+	public LaunchInjection ComposeLaunch(AgentProfileRecord profile, string? projectDirectory, LaunchInjection injection,
+		string? workingDirectory = null, string? sessionId = null, Action<string>? reportDiagnostic = null)
 	{
 		ArgumentNullException.ThrowIfNull(profile);
 		ArgumentNullException.ThrowIfNull(injection);
@@ -151,6 +154,11 @@ public sealed partial class McpCatalogService(AppPaths paths)
 		{
 			return injection;
 		}
+		if (profile.Kind == AgentKind.Agy)
+		{
+			ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+			return ComposeAgyLaunch(sessionId, injection, servers, native, nativeChoices, workingDirectory, AgyAgentControl.UserSettingsPath, reportDiagnostic);
+		}
 		var args = injection.Arguments.ToList();
 		if (profile.Kind == AgentKind.Codex)
 		{
@@ -184,6 +192,40 @@ public sealed partial class McpCatalogService(AppPaths paths)
 		return injection with { Arguments = args };
 	}
 
+	internal LaunchInjection ComposeAgyLaunch(string sessionId, LaunchInjection injection, IReadOnlyList<McpCatalogServer> servers,
+		IReadOnlyList<NativeMcpServer> native, IReadOnlyDictionary<string, bool> choices, string? workingDirectory, string settingsPath,
+		Action<string>? reportDiagnostic = null)
+	{
+		// Global names win over every workspace, even when disabled. The additional
+		// workspace wins over project-only declarations in the launch directory.
+		var overrides = new JsonObject();
+		var denied = new List<string>();
+		foreach (var (name, enabled) in choices)
+		{
+			var source = native.Where(item => item.Name == name).OrderBy(item => item.ProjectDirectory is not null).First();
+			// Never import a project command into a different working directory.
+			if (source.ProjectDirectory is null || workingDirectory is not null &&
+				!StringComparer.OrdinalIgnoreCase.Equals(NormalizeProject(workingDirectory), source.ProjectDirectory))
+			{
+				if (!enabled)
+				{
+					denied.Add($"mcp({name}/*)");
+				}
+				continue;
+			}
+			if (source.IsEnabled == enabled)
+			{
+				continue;
+			}
+			var definition = ReadNativeDefinition(AgentKind.Agy, source, ReadFile(source.SourcePath) ?? throw MissingNativeDeclaration());
+			definition["disabled"] = !enabled;
+			overrides.Add(name, definition.DeepClone());
+		}
+		// Resolve every server before changing a settings file referenced by the fallback launch.
+		var launch = AgyAgentControl.AddServers(_sessionRoot, sessionId, injection, servers, overrides);
+		return denied.Count == 0 ? launch : AgyAgentControl.MergeDenials(_sessionRoot, sessionId, launch, denied, settingsPath, reportDiagnostic);
+	}
+
 	/// <summary>Validates a catalog definition before showing it in an Apply preview.</summary>
 	public static void ValidateServer(McpCatalogServer server)
 	{
@@ -192,7 +234,7 @@ public sealed partial class McpCatalogService(AppPaths paths)
 		{
 			throw new ArgumentException("Use 1–40 lowercase letters, digits, hyphens, or underscores for the server ID. Start with a letter.");
 		}
-		if (server.NativeOrigin is { } origin && (origin.Kind is not (AgentKind.Codex or AgentKind.Claude) ||
+		if (server.NativeOrigin is { } origin && (origin.Kind is not (AgentKind.Codex or AgentKind.Claude or AgentKind.Agy) ||
 			!IsConfigurableNativeName(origin.Name) || !Path.IsPathFullyQualified(origin.SourcePath)))
 		{
 			throw new ArgumentException("The shared MCP server has an invalid native source.");
@@ -245,7 +287,7 @@ public sealed partial class McpCatalogService(AppPaths paths)
 		{
 			if (rule is null || string.IsNullOrWhiteSpace(rule.ProfileId) ||
 				(rule.IsNative ? !IsConfigurableNativeName(rule.ServerId) : !ids.Contains(rule.ServerId)) ||
-				rule.Kind is not (AgentKind.Codex or AgentKind.Claude) || (rule.IsFolder && rule.ProjectDirectory is null) ||
+				rule.Kind is not (AgentKind.Codex or AgentKind.Claude or AgentKind.Agy) || (rule.IsFolder && rule.ProjectDirectory is null) ||
 				!selections.Add((rule.ProfileId, rule.Kind, NormalizeProject(rule.ProjectDirectory)?.ToUpperInvariant(), rule.IsFolder, rule.IsNative, rule.ServerId)))
 			{
 				throw new ArgumentException("Every MCP selection must uniquely identify a server, launch profile, and scope.");

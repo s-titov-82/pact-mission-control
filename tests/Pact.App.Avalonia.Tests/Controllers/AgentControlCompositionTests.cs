@@ -681,6 +681,233 @@ public sealed class AgentControlCompositionTests
 		.Replace("> No, exit", "  No, exit", StringComparison.Ordinal)
 		.Replace("  Yes, I trust this folder", "> Yes, I trust this folder", StringComparison.Ordinal);
 
+	private const string AgyReviewerTrustMenu = """
+		D:\Work\Project
+
+		Do you trust the contents of this project?
+
+		Antigravity CLI requires permission to read, edit, and execute files here.
+
+		> Yes, I trust this folder
+		  No, exit
+
+		  ↑/↓ Navigate · enter Confirm
+		""";
+
+	private static string AgyToken(string workspace)
+	{
+		var config = JsonNode.Parse(File.ReadAllText(Path.Combine(workspace, ".agents", "mcp_config.json")))!;
+		var authorization = config["mcpServers"]!["pact"]!["headers"]!["Authorization"]!.GetValue<string>();
+		authorization.ShouldStartWith("Bearer ");
+		return authorization["Bearer ".Length..];
+	}
+
+	[TestCase(true)]
+	[TestCase(false)]
+	public async Task Agy_rotates_the_credential_on_resume_and_revokes_it_on_close_or_exit(bool root)
+	{
+		List<(string Command, string Directory)> launches = [];
+		await using CompositionFixture fixture = new(twoProjects: false,
+			(command, arguments) =>
+			{
+				if (arguments is ["--add-dir", var directory, ..])
+				{
+					launches.Add((command, directory));
+				}
+				return Task.FromResult<string?>(command);
+			});
+		await fixture.InitializeAsync();
+		var profile = SettingsFileStore.CreateDefaultShellProfiles().Single(item => item.Kind == AgentKind.Agy);
+		var workspace = fixture.ViewModel.Workspaces.Single();
+		if (root)
+		{
+			await fixture.Controller.AddRootSessionAsync(profile);
+		}
+		else
+		{
+			await fixture.Controller.AddSessionAsync(workspace, profile);
+		}
+
+		var session = fixture.ViewModel.SelectedSession!;
+		session.Record.Kind.ShouldBe(AgentKind.Agy);
+		session.Record.ResumeCommand.ShouldBe("agy --continue");
+		var backend = fixture.Backends[^1];
+		var start = backend.LastStartOptions!;
+		start.CommandLine.ShouldBe("agy");
+		start.WorkingDirectory.ShouldBe(root ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) : workspace.RootPath);
+		start.EnvironmentVariables!.ContainsKey("PACT_AGENT_CONTROL_TOKEN").ShouldBeFalse();
+		var first = launches.ShouldHaveSingleItem();
+		first.Command.ShouldBe("agy");
+		var token = AgyToken(first.Directory);
+		var guidance = await File.ReadAllTextAsync(Path.Combine(first.Directory, "AGENTS.md"));
+		guidance.ShouldContain("PactMcpSkill.md");
+		guidance.ShouldNotContain(token);
+		(await fixture.PostInitializeAsync(token)).ShouldBe(HttpStatusCode.OK);
+		fixture.Host.RaiseScreenSnapshotReceived(session.Record.Id,
+			AgyReviewerTrustMenu, stable: true);
+		await fixture.Controller.GetEventTasks().WaitForIdleAsync();
+		backend.Inputs.ShouldBeEmpty();
+
+		fixture.Host.RaiseScreenSnapshotReceived(session.Record.Id,
+			"──────────────────────────────\n>\n──────────────────────────────\n? for shortcuts", stable: true);
+		await fixture.Controller.GetEventTasks().WaitForIdleAsync();
+		backend.ExitResponse = "Resume with -c (or command below):\r\nagy --conversation=f94ff02a-d8c8-458b-9360-9a8f5d886161\r\n";
+		await fixture.Controller.RestartSessionAsync(session, preferResumeCommand: true);
+		backend.Inputs.ShouldContain("/exit");
+		launches.Last().ShouldBe(("agy --conversation f94ff02a-d8c8-458b-9360-9a8f5d886161", first.Directory));
+		var fresh = AgyToken(first.Directory);
+		fresh.ShouldNotBe(token);
+		(await fixture.PostInitializeAsync(token)).ShouldBe(HttpStatusCode.Unauthorized);
+		(await fixture.PostInitializeAsync(fresh)).ShouldBe(HttpStatusCode.OK);
+		if (root)
+		{
+			TaskCompletionSource exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
+			session.PropertyChanged += (_, _) =>
+			{
+				if (session.Record.Status == SessionStatus.Exited)
+				{
+					exited.TrySetResult();
+				}
+			};
+			fixture.Backends[^1].EmitOutput("agy --conversation=019f6050-35a4-7951-9748-47239487c08d\r\n");
+			fixture.Backends[^1].HasChildExited = true;
+			await exited.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			session.Record.ResumeCommand.ShouldBe("agy --conversation 019f6050-35a4-7951-9748-47239487c08d");
+		}
+		else
+		{
+			await fixture.Controller.CloseSessionAsync(session);
+		}
+		Directory.Exists(first.Directory).ShouldBeFalse();
+		(await fixture.PostInitializeAsync(fresh)).ShouldBe(HttpStatusCode.Unauthorized);
+	}
+
+	[Test]
+	public async Task Delayed_agy_exit_cannot_revoke_a_replacement_or_overwrite_its_status()
+	{
+		string? directory = null;
+		await using CompositionFixture fixture = new(twoProjects: false, (command, arguments) =>
+		{
+			if (arguments is ["--add-dir", var workspace, ..])
+			{
+				directory = workspace;
+			}
+			return Task.FromResult<string?>(command);
+		});
+		await fixture.InitializeAsync();
+		await fixture.Controller.AddRootSessionAsync(SettingsFileStore.CreateDefaultShellProfiles().Single(p => p.Kind == AgentKind.Agy));
+		var session = fixture.ViewModel.SelectedSession!;
+		var backend = fixture.Backends[^1];
+		var old = AgyToken(directory!);
+		backend.StopBlocker = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		backend.EmitOutput("agy --conversation=f94ff02a-d8c8-458b-9360-9a8f5d886161\r\n");
+		backend.CompleteOutput();
+		try
+		{
+			await backend.StopStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			await fixture.Controller.RestartSessionAsync(session, preferResumeCommand: false);
+		}
+		finally
+		{
+			backend.StopBlocker.TrySetResult(true);
+		}
+		await fixture.Controller.GetEventTasks().WaitForIdleAsync();
+		session.Record.Status.ShouldBe(SessionStatus.Running);
+		session.Record.ResumeCommand.ShouldBe("agy --continue");
+		(await fixture.PostInitializeAsync(old)).ShouldBe(HttpStatusCode.Unauthorized);
+		(await fixture.PostInitializeAsync(AgyToken(directory!))).ShouldBe(HttpStatusCode.OK);
+		await fixture.Controller.CloseSessionAsync(session);
+	}
+
+	[Test]
+	public async Task Agy_failed_command_resolution_revokes_and_removes_the_staged_token()
+	{
+		string? staged = null;
+		string? token = null;
+		await using CompositionFixture fixture = new(twoProjects: false,
+			(command, arguments) =>
+			{
+				if (arguments is ["--add-dir", var directory, ..])
+				{
+					staged = directory;
+					token = AgyToken(directory);
+					throw new InvalidOperationException("Command unavailable");
+				}
+				return Task.FromResult<string?>(command);
+			});
+		await fixture.InitializeAsync();
+		var profile = SettingsFileStore.CreateDefaultShellProfiles().Single(p => p.Kind == AgentKind.Agy);
+		await fixture.Controller.AddRootSessionAsync(profile);
+		fixture.ViewModel.RootTabs.Sessions.Single().Record.Status.ShouldBe(SessionStatus.Failed);
+		Directory.Exists(staged.ShouldNotBeNull()).ShouldBeFalse();
+		(await fixture.PostInitializeAsync(token.ShouldNotBeNull())).ShouldBe(HttpStatusCode.Unauthorized);
+	}
+
+	[Test]
+	public async Task Disabled_agent_control_leaves_agy_unchanged()
+	{
+		await using CompositionFixture fixture = new(twoProjects: false, agentControlEnabled: false);
+		await fixture.InitializeAsync();
+		await fixture.Controller.AddRootSessionAsync(SettingsFileStore.CreateDefaultShellProfiles().Single(p => p.Kind == AgentKind.Agy));
+		var start = fixture.Backends[^1].LastStartOptions!;
+		start.CommandLine.ShouldBe("agy");
+		start.EnvironmentVariables.ShouldBeEmpty();
+		var backend = fixture.Backends[^1];
+		fixture.Host.RaiseScreenSnapshotReceived(fixture.ViewModel.SelectedSession!.Record.Id,
+			AgyReviewerTrustMenu, stable: true);
+		await fixture.Controller.GetEventTasks().WaitForIdleAsync();
+		await fixture.Controller.ShutdownAsync();
+		backend.Inputs.ShouldBeEmpty();
+	}
+
+	[Test]
+	public async Task Agy_author_and_reviewer_use_independent_connections_to_complete_a_review()
+	{
+		List<string> directories = [];
+		await using CompositionFixture fixture = new(twoProjects: false,
+			(command, arguments) =>
+			{
+				if (arguments is ["--add-dir", var directory, ..])
+				{
+					directories.Add(directory);
+				}
+				return Task.FromResult<string?>(command);
+			});
+		await fixture.InitializeAsync();
+		var profile = SettingsFileStore.CreateDefaultShellProfiles().Single(p => p.Kind == AgentKind.Agy);
+		await fixture.Controller.AddSessionAsync(fixture.ViewModel.Workspaces.Single(), profile);
+		var author = fixture.ViewModel.SelectedSession!.Record.Id;
+		var authorToken = AgyToken(directories.ShouldHaveSingleItem());
+		var count = fixture.Backends.Count;
+		var args = PlanReviewArguments.DeepClone().AsObject();
+		args["reviewProfileId"] = "agy";
+		var request = fixture.InvokeToolAsync(author, "pact_request_review", args, authorToken);
+		await fixture.MakeLatestReviewerReadyAsync(count, showStartupTrust: true);
+		var accepted = await request;
+		accepted.IsError.ShouldBeFalse(accepted.Text);
+		var reviewer = fixture.Reviewer().Record;
+		reviewer.Kind.ShouldBe(AgentKind.Agy);
+		directories.Count.ShouldBe(2);
+		var reviewerToken = AgyToken(directories[1]);
+		reviewerToken.ShouldNotBe(authorToken);
+		fixture.Backends[^1].Inputs.ShouldContain(text => text.Contains("pact_get_review_turn", StringComparison.Ordinal));
+		var turn = await fixture.InvokeToolAsync(reviewer.Id, "pact_get_review_turn", new JsonObject(), reviewerToken);
+		turn.IsError.ShouldBeFalse(turn.Text);
+		var submitted = await fixture.InvokeToolAsync(reviewer.Id, "pact_submit_review_turn",
+			new JsonObject
+			{
+				["turnId"] = (string)JsonNode.Parse(turn.Text)!["turnId"]!,
+				["text"] = "Reviewed by Antigravity.",
+				["approved"] = true
+			}, reviewerToken);
+		submitted.IsError.ShouldBeFalse(submitted.Text);
+		Directory.Exists(directories[1]).ShouldBeFalse();
+		(await fixture.PostInitializeAsync(reviewerToken)).ShouldBe(HttpStatusCode.Unauthorized);
+		(await fixture.PostInitializeAsync(authorToken)).ShouldBe(HttpStatusCode.OK);
+		fixture.ViewModel.Attention.Items.Single(item => item.IsReviewResult).Target
+			.ShouldBeOfType<ReviewResult>().State.ShouldBe(ReviewState.Completed);
+	}
+
 	[Test]
 	public async Task Manual_Claude_root_session_leaves_the_home_folder_trust_choice_to_the_user()
 	{
@@ -987,7 +1214,9 @@ public sealed class AgentControlCompositionTests
 					var backend = NextBackend ?? new FakeTerminalBackend();
 					NextBackend = null;
 					backend.ExitResponse =
-						"codex resume 019f6050-35a4-7951-9748-47239487c08d";
+						"codex resume 019f6050-35a4-7951-9748-47239487c08d\r\n" +
+						"claude --resume 019f6050-35a4-7951-9748-47239487c08d\r\n" +
+						"agy --conversation=019f6050-35a4-7951-9748-47239487c08d\r\n";
 					lock (Backends)
 					{
 						Backends.Add(backend);
@@ -1120,7 +1349,12 @@ public sealed class AgentControlCompositionTests
 			if (showStartupTrust)
 			{
 				var isClaude = reviewer.Record.Kind == AgentKind.Claude;
-				var menu = isClaude ? ClaudeReviewerTrustMenu : CodexReviewerTrustMenu;
+				var menu = reviewer.Record.Kind switch
+				{
+					AgentKind.Agy => AgyReviewerTrustMenu,
+					AgentKind.Claude => ClaudeReviewerTrustMenu,
+					_ => CodexReviewerTrustMenu
+				};
 				Host.RaiseScreenSnapshotReceived(reviewer.Record.Id, menu, stable: true);
 				await backend.InputWriteStarted.Task.WaitAsync(timeout.Token);
 				if (isClaude)
@@ -1140,6 +1374,13 @@ public sealed class AgentControlCompositionTests
 				}
 				await Controller.GetEventTasks().WaitForIdleAsync().WaitAsync(timeout.Token);
 				backend.Inputs.ShouldBe(isClaude ? ["\u001b[B", "\r"] : ["\r"]);
+			}
+			if (reviewer.Record.Kind == AgentKind.Agy)
+			{
+				const string screen = "──────────────────────────────\n>\n──────────────────────────────\n? for shortcuts";
+				Host.CaptureScreen = _ => TerminalScreenSnapshot.FromText(screen);
+				Host.RaiseScreenSnapshotReceived(reviewer.Record.Id, screen, stable: true);
+				return;
 			}
 			Host.RaiseScreenSnapshotReceived(
 				reviewer.Record.Id,
@@ -1175,7 +1416,8 @@ public sealed class AgentControlCompositionTests
 		public async Task<ToolResult> InvokeToolAsync(
 			string sessionId,
 			string toolName,
-			JsonObject arguments)
+			JsonObject arguments,
+			string? bearer = null)
 		{
 			var id = Interlocked.Increment(ref _requestId);
 			JsonObject requestBody = new()
@@ -1197,7 +1439,7 @@ public sealed class AgentControlCompositionTests
 					"application/json")
 			};
 			request.Headers.Authorization =
-				new AuthenticationHeaderValue("Bearer", TokenOf(sessionId));
+				new AuthenticationHeaderValue("Bearer", bearer ?? TokenOf(sessionId));
 			using var response = await _client.SendAsync(request);
 			response.StatusCode.ShouldBe(HttpStatusCode.OK);
 			var json = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;

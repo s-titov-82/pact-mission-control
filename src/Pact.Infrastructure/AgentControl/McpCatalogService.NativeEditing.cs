@@ -21,6 +21,10 @@ public sealed partial class McpCatalogService
 		}
 		var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 		var directory = SkillActivationService.NativeDirectoryOverride(profile, home);
+		if (profile.Kind == AgentKind.Agy)
+		{
+			return Path.Combine(home, ".gemini", "config", "mcp_config.json");
+		}
 		if (string.IsNullOrWhiteSpace(directory))
 		{
 			directory = profile.Kind == AgentKind.Codex ? Path.Combine(home, ".codex") : home;
@@ -57,6 +61,13 @@ public sealed partial class McpCatalogService
 			{
 				throw MissingNativeDeclaration();
 			}
+			return NativePreview(source, original, SkillCatalogService.ResolveManifest(source.SourcePath), original, FormatNativeJson(root, original));
+		}
+		if (profile.Kind == AgentKind.Agy)
+		{
+			var root = ParseNativeJson(original);
+			var server = ClaudeDeclarations(root, source)?[source.Name] as JsonObject ?? throw MissingNativeDeclaration();
+			server["disabled"] = action == McpNativeEditAction.Disable;
 			return NativePreview(source, original, SkillCatalogService.ResolveManifest(source.SourcePath), original, FormatNativeJson(root, original));
 		}
 		var settingsPath = SkillCatalogService.ResolveManifest(ClaudeNativeSettingsPath(profile, source.ProjectDirectory));

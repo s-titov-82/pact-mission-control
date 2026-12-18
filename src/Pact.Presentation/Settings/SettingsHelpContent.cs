@@ -77,7 +77,11 @@ public static class SettingsHelpContent
 	private const string LaunchProfilesBody = """
         Each tab is one launch profile; every profile becomes one launch button in the main window.
 
-        Command is the command that starts a brand-new session for this profile. Resume command is copied into a session as its initial resume command when that session is created, but it is not consulted again after that. A session's own resume command restores that exact conversation when it names one (for example "codex resume <id>" or "claude --resume <id>"), and opens the agent's conversation picker when it names none ("codex resume", "claude --resume") — which is how a session is recovered after Pact exits unexpectedly. Any other shape is not a usable resume invocation, so restoring falls back to the session's own launch command instead.
+        Command starts a fresh session. Pact copies the resume command to each new session. Later profile edits leave those sessions unchanged. Use "codex resume" or "claude --resume" to open the agent's picker, or append a conversation ID to restore a specific conversation. An unusable resume command falls back to the session's launch command.
+
+        For Antigravity CLI (Agy), Pact saves the conversation ID printed by /exit and resumes that tab with "agy --conversation <id>". Until an ID is available, "agy --continue" opens the latest conversation in the working directory. Select a different one with /resume inside the terminal.
+
+        With agent control enabled, Pact adds a temporary workspace containing this session's MCP token. Open /mcp in Agy to check the connection. Pact requests automatic approval for its three review tools only. If your command includes --settings, your settings take precedence and Agy may ask for approval.
 
         Pact preserves the selected profile command and appends session-scoped guidance for Codex and Claude. Claude receives it through inline --append-system-prompt; Codex receives an invocation-level developer_instructions value, which overrides any value for the same key inherited from a selected Codex config profile.
 

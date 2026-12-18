@@ -102,7 +102,25 @@ also remain unknown. A recognized current composer supersedes historical
 folder-trust and session-picker text above it.
 Text-only observations keep the conservative fallback. Work-state regexes remain
 text-based; composer evidence never starts or ends activity. Pwsh reports Done when the last non-empty line
-matches `PS …>`; otherwise these profiles report Unknown. Hermes and Custom use the
+matches `PS …>`; otherwise these profiles report Unknown. Agy (Antigravity CLI)
+uses a bordered `>` composer. Only reviewer startup can confirm Agy's workspace
+trust dialog, and only when the complete menu has **Yes, I trust this folder**
+selected. Other Agy sessions leave the choice to the user.
+While the footer indicates work, Agy's current action comes from the spinner
+line directly above the composer and optional `└ Tip:` line. Keep the action
+and elapsed time, excluding the animated glyph and earlier tool summaries.
+When the main prompt is idle, each active `● Agent(...)` row in the panel
+below the composer keeps the tab busy. Count wrapped rows only once and
+give foreground actions and selection prompts priority over this count.
+The host sends LF for both Shift+Enter and Ctrl+Enter. For Agy, AgentKeyEncoder
+maps this standalone key to CSI 13;2u so the composer inserts a newline.
+On graceful stop and current-conversation restart, capture the complete UUID
+in the new `agy --conversation=<id>` exit line even after a previous capture.
+The user may have changed conversations with `/resume` or `/clear`. A manual
+process exit can also supply the ID. The preset falls back to `agy --continue`
+for the latest conversation in the working directory until an ID is known.
+A bare `agy --resume` requires an argument and cannot open
+a picker. Hermes and Custom use the
 quiescence fallback: a stable snapshot reports Done during active work, while
 the engine ignores Done when idle. Raw PTY/display output is not status
 evidence. For diagnostics and profile-rule tuning, inspect
@@ -203,18 +221,17 @@ Review logs live in the project's `.pact/reviews` directory.
 Sessions reach Pact's tools through one loopback MCP endpoint; the bearer token
 identifies the session, so there is no per-session endpoint. The launch
 arguments that carry that connection follow the **agent kind**, not the launch
-profile: `AgentControlArgumentTemplates.For` holds Claude's `--mcp-config` file
-and Codex's `-c mcp_servers.pact.*` overrides, and kinds absent from it launch
-unconnected. Profiles carry no control arguments, and sessions record no
-profile reference — a saved session's kind is all the connection needs, so any
-session of a supported kind is connected on its next start or resume.
+profile. `AgentControlArgumentTemplates.For` supplies Claude's `--mcp-config`,
+Codex's `-c mcp_servers.pact.*` overrides and Agy's `--add-dir`. Kinds absent
+from it launch unconnected. Saved sessions of a supported kind connect on
+their next start or resume when agent control is enabled.
 
 Each launch revokes the session's previous token and issues a new one, then
 materializes only the carriers its template names: `{configPath}` writes
 `Temp/Retained/AgentControl/pact-mcp.json`, `{endpointUrl}` carries the address,
 and `{tokenEnvVar}` names the environment variable holding the token.
 
-The credential lives only in the child environment. The configuration document
+For Codex and Claude the credential lives only in the child environment. Claude's document
 names `${PACT_AGENT_CONTROL_TOKEN}` rather than the credential itself, so it
 holds no secret, is identical for every session, and one retained file serves
 them all — staging it per session would have cleared it out from under live
@@ -222,6 +239,41 @@ agents at the next startup.
 It must declare `"type": "http"`: an agent that cannot tell a remote server from
 a local one rejects the whole configuration. Agent-owned configuration files
 outside the Pact data root are never edited.
+
+For Agy, `{agyDirectory}` points to `Temp/Session/agy-<hash of Pact session ID>`.
+The same workspace carries skill policy in `.agents/skills.json` and selected
+catalog connections alongside Pact in `.agents/mcp_config.json`. Catalog rules
+also work when agent control is off. Native MCP declarations come from
+`~/.gemini/config/mcp_config.json` and the project's `.agents/mcp_config.json`.
+The native editor toggles their `disabled` flag only after explicit Apply.
+Agy gives global names priority over both workspaces. Mapping **Off** for a
+global name adds `mcp(name/*)` to the session deny list. Preserve the existing
+CLI deny list because Agy replaces that array. This blocks calls and can leave
+the process running. Agy also replaces the allow list. At every launch and
+resume, merge the three Pact review grants with the current `permissions.allow`
+from `~/.gemini/antigravity-cli/settings.json`. Keep user rules in the temporary
+session settings file and out of the command line.
+For project-only names launched from the project root, the extra workspace
+can override `disabled`. Never stage a project's command in a different working
+directory. A profile supplying its own `--settings` owns its native rules.
+The installed `agy.exe` supplies reviewer choices via `models` and quota pools
+via `usage --json`. A single read can populate multiple rows for one profile.
+Keep the rows together and discard every pool when the profile identity changes.
+The CLI-specific skills in `~/.gemini/antigravity-cli/skills` and
+`~/.gemini/skills` take priority over manifest exclusions.
+Agy skips Windows junctions during discovery. After preview and Apply, external
+skills use absolute package paths in the native `entries` array of
+`~/.gemini/config/skills.json` or `<project>/.agents/skills.json`. Launch and
+catalog inspection must never silently repair missing entries.
+The hash keeps arbitrary saved IDs inside a single path segment. Pass this
+directory again on resume, even when Agy lists it in the conversation metadata.
+Its `.agents/mcp_config.json` contains `serverUrl` and the literal bearer
+header because Agy does not substitute environment variables there. The
+launcher removes the file after revoking the token. Never copy it to a
+retained directory or log it. The workspace's `AGENTS.md` points to published
+guidance. The launch-scoped `--settings` allow list covers only
+`pact_request_review`, `pact_get_review_turn` and `pact_submit_review_turn`.
+When the command already specifies settings, leave them in control.
 
 `Settings/agent-control.json` owns the fixed loopback port and an `enabled`
 switch; a missing or unreadable file keeps the connection on.
@@ -441,8 +493,8 @@ acknowledge another tab. Historical busy/input-request/composer/readiness facts
 are never restored. Manual `Read later` bookmarks live in their owner records,
 survive restart, and clear only through a second double-click on the agent row.
 Agent resume uses the configured resume command; an extracted conversation id
-resumes that conversation directly, and without one the agent opens its own
-conversation picker. When no usable resume command is configured, Pact
+resumes that conversation directly. Without one, Codex and Claude can open
+a picker and Agy uses the latest conversation. When no usable resume command is configured, Pact
 cold-starts that terminal and names the fallback in the restoration summary
 instead of skipping it.
 
@@ -735,7 +787,7 @@ item.
 The project tab and each session tab show a compact one-line read-only
 `InfoLine` (id, status, timestamps for a project; id, kind, status for a
 session) above the editable fields. A session's Working directory field is
-hidden for visible agent-kind sessions (`Codex`/`Claude` —
+hidden for visible agent-kind sessions (`Codex`/`Claude`/`Agy` —
 `SessionSettingsItemViewModel.ShowWorkingDirectorySetting` is true only for
 `Pwsh`/`Custom`), since those always run in the project's own directory;
 validation skips the directory-exists check when the field is hidden. The

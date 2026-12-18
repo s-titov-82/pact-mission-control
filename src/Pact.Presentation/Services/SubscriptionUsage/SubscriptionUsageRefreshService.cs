@@ -16,7 +16,7 @@ public sealed class SubscriptionUsageRefreshService
 	}
 
 	/// <summary>
-	/// Refreshes Codex and Claude usage, retaining the existing row on a display-name change.
+	/// Refreshes usage, retaining the existing row on a display-name change.
 	/// </summary>
 	/// <remarks>
 	/// Creates rows for new profiles, clears prior account data when the profile configuration
@@ -30,7 +30,7 @@ public sealed class SubscriptionUsageRefreshService
 		ArgumentNullException.ThrowIfNull(profiles);
 		ArgumentNullException.ThrowIfNull(rows);
 		var usageProfiles = profiles
-			.Where(profile => profile.Kind is AgentKind.Codex or AgentKind.Claude)
+			.Where(profile => profile.Kind is AgentKind.Codex or AgentKind.Claude or AgentKind.Agy)
 			.ToArray();
 
 		foreach (var profile in usageProfiles)
@@ -44,20 +44,65 @@ public sealed class SubscriptionUsageRefreshService
 			else if (row.Profile with { DisplayName = profile.DisplayName } != profile)
 			{
 				var index = rows.IndexOf(row);
+				foreach (var extra in rows.Where(item => item.ProfileId == profile.Id && item != row).ToArray())
+				{
+					rows.Remove(extra);
+				}
 				row = new SubscriptionUsageRow(profile);
 				rows[index] = row;
 			}
 			else
 			{
-				row.UpdateDisplayName(profile.DisplayName);
+				foreach (var item in rows.Where(item => item.ProfileId == profile.Id))
+				{
+					item.UpdateDisplayName(profile.DisplayName);
+				}
 			}
 
 			// Readers walk agent data on disk and start helper processes synchronously before
 			// their first await; the rows stay bound to the caller's context.
+			var before = rows.ToArray();
 			var snapshot = await Task.Run(
 				() => _reader.ReadAsync(profile, cancellationToken),
 				cancellationToken);
-			row.Apply(snapshot);
+			// A profile edit can replace the collection contents while the CLI runs.
+			if (!rows.SequenceEqual(before) || row.Profile != profile)
+			{
+				return;
+			}
+			if (profile.Kind != AgentKind.Agy)
+			{
+				row.Apply(snapshot);
+				continue;
+			}
+
+			// A single agy invocation returns independent limits for each model family.
+			var existing = rows.Where(item => item.ProfileId == profile.Id).ToArray();
+			if (snapshot.Groups.Count == 0)
+			{
+				foreach (var item in existing)
+				{
+					item.UpdateDisplayName(profile.DisplayName);
+					item.Apply(snapshot);
+				}
+				continue;
+			}
+			for (var i = 0; i < snapshot.Groups.Count; i++)
+			{
+				var group = snapshot.Groups[i];
+				var item = i < existing.Length ? existing[i] : new SubscriptionUsageRow(profile);
+				if (i >= existing.Length)
+				{
+					rows.Insert(rows.IndexOf(row) + i, item);
+				}
+				item.UpdateDisplayName(profile.DisplayName);
+				item.Apply(snapshot with { FiveHour = group.FiveHour, Weekly = group.Weekly, StatusText = $"{profile.DisplayName} · {group.Name}" },
+					DateTimeOffset.UtcNow, group.Name);
+			}
+			foreach (var extra in existing.Skip(snapshot.Groups.Count))
+			{
+				rows.Remove(extra);
+			}
 		}
 
 		var activeProfileIds = usageProfiles

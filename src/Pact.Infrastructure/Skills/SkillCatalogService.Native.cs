@@ -29,7 +29,7 @@ public sealed partial class SkillCatalogService
 {
 	private string[] _maintenanceRoots = [];
 
-	/// <summary>Discovers native Codex, Claude, shared and profile-specific installations without modifying their files.</summary>
+	/// <summary>Discovers native, shared and profile-specific installations without modifying their files.</summary>
 	public Task<NativeSkillCatalog> DiscoverInstalledAsync(IReadOnlyList<AgentProfileRecord> profiles,
 		SkillActivationService activation, CancellationToken cancellationToken = default)
 	{
@@ -55,6 +55,20 @@ public sealed partial class SkillCatalogService
 			}
 
 			Add(_skillsDirectory, AgentKind.Codex);
+			foreach (var profile in profiles.Where(item => item.Kind == AgentKind.Agy))
+			{
+				try
+				{
+					foreach (var root in activation.SkillDirectories(profile, null))
+					{
+						Add(root, AgentKind.Agy, profile);
+					}
+				}
+				catch (InvalidOperationException ex)
+				{
+					warnings.Add($"{profile.DisplayName}: {ex.Message}");
+				}
+			}
 			foreach (var kind in new[] { AgentKind.Codex, AgentKind.Claude })
 			{
 				var defaultHome = Path.Combine(_userHome, kind == AgentKind.Codex ? ".codex" : ".claude");

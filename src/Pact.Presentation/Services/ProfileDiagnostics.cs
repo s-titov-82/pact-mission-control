@@ -29,7 +29,7 @@ public sealed class ProfileDiagnostics(AppPaths paths, IExecutableLocator locato
 		lines.Add(matching.Any(s => s.LastStartedMode.HasValue)
 			? "Launch: terminal process started." : "Launch: Not tested. Open a test terminal in ROOT.");
 		lines.Add(matching.Any(s => s.LastStartedMode == TerminalStartMode.Resume)
-			? "Restore: started the command with a captured conversation ID."
+			? "Restore: started the configured resume command."
 			: matching.Any(s => s.LastStartedMode == TerminalStartMode.ResumeSelection)
 				? "Restore: started the conversation picker. Conversation selection is unverified."
 				: "Restore: Not tested.");
@@ -56,7 +56,7 @@ public sealed class ProfileDiagnostics(AppPaths paths, IExecutableLocator locato
 			lines.Add(ex.Message);
 		}
 
-		if (profile.Kind is AgentKind.Codex or AgentKind.Claude)
+		if (profile.Kind is AgentKind.Codex or AgentKind.Claude or AgentKind.Agy)
 		{
 			if (profile.NativeConfigDirectory is { } root && !Path.IsPathFullyQualified(root))
 			{
@@ -122,7 +122,7 @@ public sealed class ProfileDiagnostics(AppPaths paths, IExecutableLocator locato
 		}
 		options.Environment["PACT_CHECK_CLI"] = executable;
 		var shellCommand = Path.GetFileNameWithoutExtension(executable).ToLowerInvariant() is "cmd" or "powershell" or "pwsh";
-		options.Environment["PACT_CHECK_VERSION"] = (kind is AgentKind.Codex or AgentKind.Claude) && !shellCommand ? "yes" : "no";
+		options.Environment["PACT_CHECK_VERSION"] = (kind is AgentKind.Codex or AgentKind.Claude or AgentKind.Agy) && !shellCommand ? "yes" : "no";
 		using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 		timeout.CancelAfter(TimeSpan.FromSeconds(10));
 		using var process = new Process { StartInfo = options };

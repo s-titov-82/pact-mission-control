@@ -7,6 +7,7 @@ public sealed class AgentResetCommandsTests
 {
 	[Test]
 	[TestCase(AgentKind.Claude, "/clear")]
+	[TestCase(AgentKind.Agy, "/clear")]
 	[TestCase(AgentKind.Codex, "/new")]
 	public void Resumable_agents_have_a_reset_command(AgentKind kind, string expected)
 	{

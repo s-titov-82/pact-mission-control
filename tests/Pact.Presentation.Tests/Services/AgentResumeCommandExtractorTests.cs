@@ -6,6 +6,41 @@ namespace Pact.Presentation.Tests.Services;
 public sealed class AgentResumeCommandExtractorTests
 {
 	[Test]
+	public void Agy_reads_the_last_complete_exit_command_from_repainted_output()
+	{
+		const string command = "agy --conversation=f94ff02a-d8c8-458b-9360-9a8f5d886161";
+		const string output = "agy --conversation=019f6050-35a4-7951-9748-47239487c08d\r\n"
+			+ "Resume with -c (or command below):\r\n\u001b[32m" + command + "\u001b[0m\r\n"
+			+ "PS C:\\Users\\example> ";
+
+		AgentResumeCommandExtractor.TryExtract(output, AgentKind.Agy).ShouldBe(command);
+		AgentResumeCommandExtractor.TryExtract(output).ShouldBe(command);
+		AgentResumeCommandExtractor.TryGetResumeId(command).ShouldBe("f94ff02a-d8c8-458b-9360-9a8f5d886161");
+		AgentResumeCommandExtractor.IsConcreteResumeCommand(command).ShouldBeTrue();
+		AgentResumeCommandExtractor.TryExtract(output, AgentKind.Claude).ShouldBeNull();
+	}
+
+	[TestCase("agy --conversation=f94ff02a-d8c8-458b-9360-9a8f5d88")]
+	[TestCase("agy --conversation=<id>")]
+	[TestCase("agy --continue")]
+	[TestCase("codex resume 019f6050-35a4-7951-9748-47239487c08d")]
+	public void Agy_ignores_incomplete_or_unrelated_output(string output) =>
+		AgentResumeCommandExtractor.TryExtract(output, AgentKind.Agy).ShouldBeNull();
+
+	[TestCase("--continue")]
+	[TestCase("-c")]
+	[TestCase("--conversation=abc12345")]
+	[TestCase("--resume abc12345")]
+	public void Agy_preserves_wrapper_and_options_when_updating_or_clearing_the_id(string suffix)
+	{
+		const string prefix = "agy-personal --mode plan ";
+		var updated = AgentResumeCommandExtractor.SetResumeCommandId(prefix + suffix, "abc12346", AgentKind.Agy);
+		updated.ShouldBe(prefix + "--conversation abc12346");
+		AgentResumeCommandExtractor.TryGetResumeId(updated).ShouldBe("abc12346");
+		AgentResumeCommandExtractor.SetResumeCommandId(updated, null, AgentKind.Agy).ShouldBe(prefix + "--continue");
+	}
+
+	[Test]
 	public void TryExtract_returns_latest_codex_resume_command_with_session_id()
 	{
 		var output = """

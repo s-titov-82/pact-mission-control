@@ -25,6 +25,11 @@ public sealed partial class SkillActivationService
 
 	private IEnumerable<string> NativeOwnershipRoots(IReadOnlyList<AgentProfileRecord> profiles)
 	{
+		yield return Path.Combine(_userHome, ".gemini", "config", "skills");
+		foreach (var directory in AgyCliSkillDirectories())
+		{
+			yield return directory;
+		}
 		foreach (var kind in new[] { AgentKind.Codex, AgentKind.Claude })
 		{
 			yield return Path.Combine(_userHome, kind == AgentKind.Codex ? ".codex" : ".claude", "skills");

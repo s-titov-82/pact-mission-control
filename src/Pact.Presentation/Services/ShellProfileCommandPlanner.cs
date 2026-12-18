@@ -41,7 +41,7 @@ public static class ShellProfileCommandPlanner
 			return Normal(session, fellBack: false, reason: null);
 		}
 
-		if (session.Kind is not (AgentKind.Codex or AgentKind.Claude))
+		if (session.Kind is not (AgentKind.Codex or AgentKind.Claude or AgentKind.Agy))
 		{
 			return Normal(session, fellBack: true, "resume-not-supported");
 		}
@@ -49,6 +49,13 @@ public static class ShellProfileCommandPlanner
 		if (string.IsNullOrWhiteSpace(session.ResumeCommand))
 		{
 			return Normal(session, fellBack: true, "resume-command-unavailable");
+		}
+
+		if (session.Kind == AgentKind.Agy)
+		{
+			return AgentResumeCommandExtractor.IsAgyResumeCommand(session.ResumeCommand)
+				? new SessionStartPlan(session.ResumeCommand, TerminalStartMode.Resume, false, null)
+				: Normal(session, fellBack: true, "resume-command-invalid");
 		}
 
 		if (AgentResumeCommandExtractor.IsGenericResumeCommand(session.ResumeCommand))

@@ -329,12 +329,14 @@ public sealed class SettingsFileStoreTests
 	}
 
 	[Test]
-	public void CreateDefaultShellProfiles_uses_picker_resume_commands_for_agent_profiles()
+	public void CreateDefaultShellProfiles_uses_supported_resume_commands_for_agent_profiles()
 	{
 		var profiles = SettingsFileStore.CreateDefaultShellProfiles();
 
 		profiles.Single(profile => profile.Id == "codex").ResumeCommandTemplate.ShouldBe("codex resume");
 		profiles.Single(profile => profile.Id == "claude").ResumeCommandTemplate.ShouldBe("claude --resume");
+		profiles.Single(profile => profile.Id == "agy").ShouldBe(
+			new AgentProfileRecord("agy", AgentKind.Agy, "Antigravity (agy)", "agy", "agy --continue", "pwsh"));
 	}
 
 	[Test]

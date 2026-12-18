@@ -81,6 +81,12 @@ Shipped Codex profiles set `mcp_servers.pact.url={endpointUrl}` and
 the bearer token in the named environment variable, never in command-line
 arguments.
 
+Antigravity CLI 1.5.32 loads `.agents/mcp_config.json` from an additional
+workspace. For a native check, start and resume an Agy terminal, open `/mcp`,
+and check **Settings → Agents → Terminal profiles → Check profile** for
+authenticated initialization. Check the same session directory after a restart
+and check that it disappears on close. Do not copy its contents into a report.
+
 ## Vendored terminal assets
 
 Verify xterm assets without changing tracked files:

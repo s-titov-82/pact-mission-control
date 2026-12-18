@@ -11,14 +11,10 @@ public sealed partial class SkillCatalogService
 		ArgumentNullException.ThrowIfNull(profile);
 		ArgumentNullException.ThrowIfNull(activation);
 		var native = activation.SkillDirectories(profile, projectDirectory);
-		var roots = new List<string> { native[0] };
-		if (profile.Kind == AgentKind.Codex || includeShared)
+		var roots = new List<string>(native);
+		if (includeShared)
 		{
 			roots.Add(_skillsDirectory);
-		}
-		if (projectDirectory is not null)
-		{
-			roots.Add(native[^1]);
 		}
 		IReadOnlyList<AgentKind> agent = [profile.Kind];
 		var sourceRoots = roots.Distinct(StringComparer.OrdinalIgnoreCase).Select(root => (Root: root, Agents: agent)).ToArray();
@@ -33,7 +29,16 @@ public sealed partial class SkillCatalogService
 		}
 
 		var members = new List<SkillMatrixMember>();
-		foreach (var (root, _) in sourceRoots)
+		var discoveryRoots = sourceRoots.Select(item => item.Root);
+		if (profile.Kind == AgentKind.Agy)
+		{
+			// A manifest entry is a package, not an ownership root. Keep its team
+			// repository as the source for inherited project and folder rules.
+			discoveryRoots = discoveryRoots.Concat(activation.AgyEntryRoots(projectDirectory))
+				.DistinctBy(Path.GetFullPath, StringComparer.OrdinalIgnoreCase);
+		}
+		var seenPackages = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+		foreach (var root in discoveryRoots)
 		{
 			if (!Directory.Exists(root))
 			{
@@ -47,6 +52,10 @@ public sealed partial class SkillCatalogService
 				if (File.Exists(file))
 				{
 					var physical = ResolveDirectory(directory);
+					if (profile.Kind == AgentKind.Agy && !seenPackages.Add(physical))
+					{
+						continue;
+					}
 					var source = bound.TryGetValue(physical, out var binding) ? Source(SkillCatalogSourceKind.Bound, binding.Source) :
 						ClassifyInstalledFolder(physical, sourceRoots);
 					using var reader = File.OpenText(file);

@@ -37,7 +37,7 @@ public sealed class ShellProfileItemViewModel : SettingsItemViewModelBase
 	public override JsonObject Node => _node;
 
 	/// <summary>Options for the "Agent kind" combo box; same list for every instance.</summary>
-	public IReadOnlyList<AgentKind> KindOptions { get; } = [AgentKind.Codex, AgentKind.Claude, AgentKind.Pwsh, AgentKind.Custom];
+	public IReadOnlyList<AgentKind> KindOptions { get; } = [AgentKind.Codex, AgentKind.Claude, AgentKind.Agy, AgentKind.Pwsh, AgentKind.Custom];
 
 	/// <summary>Optional native agent configuration root shared by launches and the skill editor.</summary>
 	public string? NativeConfigDirectory
@@ -105,7 +105,16 @@ public sealed class ShellProfileItemViewModel : SettingsItemViewModelBase
 	{
 		AgentKind.Codex => "codex",
 		AgentKind.Claude => "claude",
+		AgentKind.Agy => "agy",
 		AgentKind.Pwsh => "pwsh",
+		_ => null
+	};
+
+	private string? PresetResumeCommand => Kind switch
+	{
+		AgentKind.Codex => "codex resume",
+		AgentKind.Claude => "claude --resume",
+		AgentKind.Agy => "agy --continue",
 		_ => null
 	};
 
@@ -113,6 +122,7 @@ public sealed class ShellProfileItemViewModel : SettingsItemViewModelBase
 	{
 		AgentKind.Codex => "--approve-for-me",
 		AgentKind.Claude => "--permission-mode auto",
+		AgentKind.Agy => "--mode plan",
 		AgentKind.Pwsh => "-NoProfile",
 		_ => null
 	};
@@ -133,6 +143,7 @@ public sealed class ShellProfileItemViewModel : SettingsItemViewModelBase
 	{
 		AgentKind.Codex => "Use automatic approval review for new sessions",
 		AgentKind.Claude => "Use auto permission mode for new sessions",
+		AgentKind.Agy => "Start new Antigravity sessions in plan mode",
 		AgentKind.Pwsh => "Start without loading the PowerShell profile",
 		_ => string.Empty
 	};
@@ -187,7 +198,7 @@ public sealed class ShellProfileItemViewModel : SettingsItemViewModelBase
 		{
 			var usePreset = HasPreset || string.IsNullOrWhiteSpace(CommandTemplate);
 			var useResumePreset = string.IsNullOrEmpty(ResumeCommandTemplate)
-				|| ResumeCommandTemplate == (Kind == AgentKind.Codex ? "codex resume" : "claude --resume");
+				|| ResumeCommandTemplate == PresetResumeCommand;
 			if (SetField(ref _kind, value))
 			{
 				if (usePreset && PresetCommand is { } executable)
@@ -195,12 +206,7 @@ public sealed class ShellProfileItemViewModel : SettingsItemViewModelBase
 					CommandTemplate = executable;
 					if (useResumePreset)
 					{
-						ResumeCommandTemplate = Kind switch
-						{
-							AgentKind.Codex => "codex resume",
-							AgentKind.Claude => "claude --resume",
-							_ => null
-						};
+						ResumeCommandTemplate = PresetResumeCommand;
 					}
 					DefaultShell = string.IsNullOrWhiteSpace(DefaultShell) ? "pwsh" : DefaultShell;
 				}

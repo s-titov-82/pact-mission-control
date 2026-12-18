@@ -192,14 +192,15 @@ public sealed class MainWindowViewModelTests
 		changedProperties.ShouldContain(nameof(SessionViewModel.Record));
 	}
 
-	[Test]
-	public async Task ClearSessionResumeCommandAsync_clears_claude_resume_id_without_rewriting_profile_command()
+	[TestCase(AgentKind.Claude, "claude-personal --resume abc12345", "claude-personal --resume")]
+	[TestCase(AgentKind.Agy, "agy-personal --mode plan --conversation abc12345", "agy-personal --mode plan --continue")]
+	public async Task ClearSessionResumeCommandAsync_keeps_a_usable_wrapper_command(AgentKind kind, string command, string expected)
 	{
 		var createdAt = DateTimeOffset.UtcNow.AddMinutes(-10);
 		var existingSession = CreateSessionRecord("session-1", createdAt) with
 		{
-			Kind = AgentKind.Claude,
-			ResumeCommand = "claude-personal --resume abc12345"
+			Kind = kind,
+			ResumeCommand = command
 		};
 		var project = CreateProjectRecord("project-1", "Project") with
 		{
@@ -218,8 +219,8 @@ public sealed class MainWindowViewModelTests
 			CancellationToken.None);
 
 		var updatedSession = store.Document.Projects.ShouldHaveSingleItem().Sessions.ShouldHaveSingleItem();
-		updatedSession.ResumeCommand.ShouldBe("claude-personal --resume");
-		session.Record.ResumeCommand.ShouldBe("claude-personal --resume");
+		updatedSession.ResumeCommand.ShouldBe(expected);
+		session.Record.ResumeCommand.ShouldBe(expected);
 	}
 
 	[Test]

@@ -29,4 +29,11 @@ public sealed record SubscriptionUsageSnapshot(
 	string? RawResponseText,
 	string? ErrorDetailsText,
 	DateTimeOffset UpdatedAt,
-	SubscriptionLimitSnapshot? FableWeekly = null);
+	SubscriptionLimitSnapshot? FableWeekly = null)
+{
+	/// <summary>Separate quota pools reported together by a single account, in provider order.</summary>
+	public IReadOnlyList<SubscriptionUsageGroup> Groups { get; init; } = [];
+}
+
+/// <summary>A named model family sharing its own rolling and weekly quotas.</summary>
+public sealed record SubscriptionUsageGroup(string Name, SubscriptionLimitSnapshot? FiveHour, SubscriptionLimitSnapshot? Weekly);

@@ -265,7 +265,7 @@ public sealed partial class SkillCatalogService
 			}
 			var activationService = MaintenanceActivation();
 			var observing = preview.Installation.Connections.SelectMany(connection => connection.Profiles).Concat(
-				preview.Profiles.Where(profile => profile.Kind == AgentKind.Codex && VerifiedNativeRoot(activationService, profile) is not null));
+				preview.Profiles.Where(profile => profile.Kind is AgentKind.Codex or AgentKind.Agy && VerifiedNativeRoot(activationService, profile) is not null));
 			preview.AffectedProfiles = ProfileNames(observing);
 		}
 		else

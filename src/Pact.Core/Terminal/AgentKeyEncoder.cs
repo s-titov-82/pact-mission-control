@@ -26,12 +26,18 @@ public static class AgentKeyEncoder
 		UsesWin32Keys(kind, win32InputModeActive) ? Win32InputEncoder.EscapeKey : "\u001b";
 
 	/// <summary>
-	/// Rewrites one typed terminal input for the client: under win32 keys a newline becomes
-	/// Shift+Enter, Esc and Ctrl+letter become encoded key presses.
+	/// Maps the host's newline to Shift+Enter for Agy and for Codex in win32 mode.
+	/// Win32 mode also encodes Esc and Ctrl+letter key presses.
 	/// </summary>
 	public static string RewriteTyped(string input, AgentKind kind, bool win32InputModeActive)
 	{
 		ArgumentNullException.ThrowIfNull(input);
+		// ConPTY delivers a bare LF as Ctrl+Enter to Agy. Its composer accepts
+		// Shift+Enter in CSI u form. Only rewrite the standalone host key.
+		if (kind == AgentKind.Agy && input == "\n")
+		{
+			return "\u001b[13;2u";
+		}
 		if (!UsesWin32Keys(kind, win32InputModeActive))
 		{
 			return input;

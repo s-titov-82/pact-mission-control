@@ -10,15 +10,14 @@ public static class SubscriptionUsageRows
 	/// Creates a row per profile that can report usage, in the updating state.
 	/// </summary>
 	/// <returns>
-	/// Rows for Codex and Claude profiles only; other agents and plain shells expose no usage
-	/// data and are omitted rather than shown as unavailable.
+	/// Rows for agents with a usage reader.
 	/// </returns>
 	public static IEnumerable<SubscriptionUsageRow> CreatePendingRows(IEnumerable<AgentProfileRecord> profiles)
 	{
 		ArgumentNullException.ThrowIfNull(profiles);
 
 		return profiles
-			.Where(profile => profile.Kind is AgentKind.Codex or AgentKind.Claude)
+			.Where(profile => profile.Kind is AgentKind.Codex or AgentKind.Claude or AgentKind.Agy)
 			.Select(profile => new SubscriptionUsageRow(profile));
 	}
 }

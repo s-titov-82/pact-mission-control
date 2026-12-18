@@ -29,9 +29,9 @@ public sealed class ReviewProfileItemViewModel : SettingsItemViewModelBase
 		_kind = ParseKind((string?)node["kind"]);
 		_displayName = (string?)node["displayName"] ?? string.Empty;
 		_commandTemplate = (string?)node["commandTemplate"] ?? string.Empty;
-		KindOptions = _kind is AgentKind.Claude or AgentKind.Codex or AgentKind.Custom
-			? [AgentKind.Claude, AgentKind.Codex, AgentKind.Custom]
-			: [AgentKind.Claude, AgentKind.Codex, AgentKind.Custom, _kind];
+		KindOptions = SupportsChoices || _kind == AgentKind.Custom
+			? [AgentKind.Claude, AgentKind.Codex, AgentKind.Agy, AgentKind.Custom]
+			: [AgentKind.Claude, AgentKind.Codex, AgentKind.Agy, AgentKind.Custom, _kind];
 		_useCustomCommand = !TryReadChoices();
 		if (_useCustomCommand)
 		{
@@ -83,7 +83,7 @@ public sealed class ReviewProfileItemViewModel : SettingsItemViewModelBase
 	}
 
 	/// <summary>Whether Pact can generate a command for this reviewer kind.</summary>
-	public bool SupportsChoices => Kind is AgentKind.Claude or AgentKind.Codex;
+	public bool SupportsChoices => Kind is AgentKind.Claude or AgentKind.Codex or AgentKind.Agy;
 
 	/// <summary>Whether the model and effort fields own the launch command.</summary>
 	public bool ShowChoices => SupportsChoices && !UseCustomCommand;
@@ -107,6 +107,15 @@ public sealed class ReviewProfileItemViewModel : SettingsItemViewModelBase
 			UpdateCommand();
 			NotifyChoices();
 			RaiseChanged();
+		}
+	}
+
+	internal void RefreshAgyModels()
+	{
+		if (Kind == AgentKind.Agy)
+		{
+			OnPropertyChanged(nameof(ModelOptions));
+			OnPropertyChanged(nameof(SelectedModel));
 		}
 	}
 
@@ -161,7 +170,12 @@ public sealed class ReviewProfileItemViewModel : SettingsItemViewModelBase
 		OnPropertyChanged(nameof(SelectedEffort));
 	}
 
-	private string Executable => Kind == AgentKind.Codex ? "codex" : "claude";
+	private string Executable => Kind switch
+	{
+		AgentKind.Codex => "codex",
+		AgentKind.Agy => "agy",
+		_ => "claude"
+	};
 
 	private void UpdateCommand()
 	{
@@ -203,7 +217,7 @@ public sealed class ReviewProfileItemViewModel : SettingsItemViewModelBase
 			{
 				model = value;
 			}
-			else if (Kind == AgentKind.Claude && option == "--effort" && effort == DefaultChoice && ReviewerModelCatalog.IsCommandValue(value))
+			else if (Kind is AgentKind.Claude or AgentKind.Agy && option == "--effort" && effort == DefaultChoice && ReviewerModelCatalog.IsCommandValue(value))
 			{
 				effort = value;
 			}

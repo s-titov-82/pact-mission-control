@@ -186,8 +186,15 @@ internal sealed partial class AvaloniaMainShellController : INotifyPropertyChang
 		_agentControlTokens = new AgentControlTokenRegistry();
 		_orchestratorStore = new OrchestratorStore(Paths.OrchestratorPath);
 		_includeOrchestrator = includeOrchestrator;
+		_resumeCapture = new ResumeCaptureService(
+			_runtimeCoordinator,
+			ViewModel,
+			_timeProvider,
+			ShowSessionTerminalUnderBusyAsync,
+			ReportStatusAsync);
 		_launcher = new SessionLauncher(
 			_runtimeCoordinator,
+			_resumeCapture,
 			_terminalHost,
 			ViewModel,
 			_agentControlTokens,
@@ -231,12 +238,6 @@ internal sealed partial class AvaloniaMainShellController : INotifyPropertyChang
 			_timeProvider);
 		// Badges read the relay when they run, so posts that pile up all show the latest state.
 		_reviewRelay.Changed += (_, _) => Dispatcher.UIThread.Post(ShowReviewBadges);
-		_resumeCapture = new ResumeCaptureService(
-			_runtimeCoordinator,
-			ViewModel,
-			_timeProvider,
-			ShowSessionTerminalUnderBusyAsync,
-			ReportStatusAsync);
 		RemarkBooks = new RemarkBooks(_timeProvider);
 		AgentControlHost agentControlHost = new(ViewModel, _uiTaskDispatcher, OpenProjectDocumentAsync);
 		AgentControlDispatcher agentControlDispatcher = new(agentControlHost);
@@ -628,7 +629,7 @@ internal sealed partial class AvaloniaMainShellController : INotifyPropertyChang
 		}
 		if (!session.IsMarkedForLater
 			&& (session.IsManuallyPaused || session.Record.Status != SessionStatus.Running
-				|| session.Record.Kind is not (AgentKind.Codex or AgentKind.Claude or AgentKind.Hermes)
+				|| !PromptActionPolicy.CanTarget(PromptActionType.Prompt, session.Record.Kind)
 				|| !_runtimeCoordinator.TryGetActiveController(session.Record.Id, out _, out _)
 				|| !ViewModel.TerminalTabStatuses.TryGetScreenState(session.Record.Id, out var state)
 				|| state.IsBusy || state.InputRequested
@@ -1966,10 +1967,13 @@ internal sealed partial class AvaloniaMainShellController : INotifyPropertyChang
 		}
 
 		var sessionId = session.Record.Id;
+		if (preferResumeCommand && session.Record.Kind == AgentKind.Agy)
+		{
+			await _resumeCapture.CaptureBeforeStopAsync([session], cancellationToken);
+		}
 		InvalidateSelectionSession(session);
 		_runtimeCoordinator.CancelActivation();
-		_agentControlTokens.Revoke(sessionId);
-		await _runtimeCoordinator.StopAsync(sessionId);
+		await _launcher.StopAsync(sessionId);
 
 		await _terminalHost.DisposeTerminalAsync(sessionId);
 
@@ -2214,9 +2218,8 @@ internal sealed partial class AvaloniaMainShellController : INotifyPropertyChang
 		await RunCleanupStepAsync(
 			() => _resumeCapture.CaptureBeforeStopAsync(ViewModel.Sessions.ToArray(), CancellationToken.None),
 			failures);
-		foreach (var sessionId in ViewModel.Sessions
-			.Select(session => session.Record.Id)
-			.Distinct(StringComparer.Ordinal))
+		var stopping = ViewModel.Sessions.Select(session => session.Record.Id).Distinct(StringComparer.Ordinal).ToArray();
+		foreach (var sessionId in stopping)
 		{
 			_agentControlTokens.Revoke(sessionId);
 		}
@@ -2225,6 +2228,10 @@ internal sealed partial class AvaloniaMainShellController : INotifyPropertyChang
 			() => _runtimeCoordinator.StopAllAsync(
 				(id, status) => ViewModel.UpdateSessionStatusAsync(id, status, CancellationToken.None),
 				static () => { }), failures);
+		foreach (var sessionId in stopping)
+		{
+			AgyAgentControl.Remove(Paths.SessionTempDirectory, sessionId);
+		}
 		await RunCleanupStepAsync(Clipboard.RestorePendingPasteAsync, failures);
 		await RunCleanupStepAsync(
 			() => InvokeUiActionAsync(() =>
@@ -2673,8 +2680,7 @@ internal sealed partial class AvaloniaMainShellController : INotifyPropertyChang
 	private async Task StopSessionAsync(SessionViewModel session, SessionStatus status)
 	{
 		InvalidateSelectionSession(session);
-		_agentControlTokens.Revoke(session.Record.Id);
-		await _runtimeCoordinator.StopAsync(session.Record.Id);
+		await _launcher.StopAsync(session.Record.Id);
 		await ViewModel.UpdateSessionStatusAsync(session.Record.Id, status, CancellationToken.None);
 	}
 

@@ -419,6 +419,13 @@ public sealed class SettingsFileStore
 				"Claude session",
 				"claude",
 				"claude --resume",
+				"pwsh"),
+			new AgentProfileRecord(
+				"agy",
+				AgentKind.Agy,
+				"Antigravity (agy)",
+				"agy",
+				"agy --continue",
 				"pwsh")
 		];
 
@@ -433,7 +440,8 @@ public sealed class SettingsFileStore
 				"codex-high",
 				"Codex high-effort reviewer",
 				AgentKind.Codex,
-				"codex -c model_reasoning_effort=high")
+				"codex -c model_reasoning_effort=high"),
+			new ReviewProfile("agy", "Antigravity reviewer", AgentKind.Agy, "agy")
 		];
 
 	/// <summary>Builds the built-in prompt templates used to seed <c>prompt-templates.json</c>.</summary>

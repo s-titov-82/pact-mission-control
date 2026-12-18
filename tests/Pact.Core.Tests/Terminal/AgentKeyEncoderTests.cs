@@ -5,6 +5,18 @@ namespace Pact.Core.Tests.Terminal;
 
 public sealed class AgentKeyEncoderTests
 {
+	[TestCase(false)]
+	[TestCase(true)]
+	public void Agy_modified_enter_inserts_a_line_without_submitting_or_rewriting_pastes(bool win32)
+	{
+		var lineBreak = AgentKeyEncoder.RewriteTyped("\n", AgentKind.Agy, win32);
+		lineBreak.ShouldBe("\u001b[13;2u");
+		AgentKeyEncoder.IsSubmit(lineBreak).ShouldBeFalse();
+		AgentKeyEncoder.RewriteTyped("\r", AgentKind.Agy, win32).ShouldBe("\r");
+		const string paste = "\u001b[200~first\nsecond\u001b[201~";
+		AgentKeyEncoder.RewriteTyped(paste, AgentKind.Agy, win32).ShouldBe(paste);
+	}
+
 	[TestCase('v', 86, 47)]
 	[TestCase('u', 85, 22)]
 	[TestCase('c', 67, 46)]

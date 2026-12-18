@@ -17,6 +17,7 @@ public sealed record LaunchInjection(
 public static class AgentControlLaunchInjection
 {
 	private const string ConfigPathPlaceholder = "{configPath}";
+	private const string AgyDirectoryPlaceholder = "{agyDirectory}";
 	private const string EndpointUrlPlaceholder = "{endpointUrl}";
 	private const string TokenEnvironmentPlaceholder = "{tokenEnvVar}";
 	private const string TokenEnvironmentVariable = "PACT_AGENT_CONTROL_TOKEN";
@@ -26,11 +27,9 @@ public static class AgentControlLaunchInjection
 	/// Builds launch arguments and environment without inferring behavior from the agent kind.
 	/// </summary>
 	/// <remarks>
-	/// A blank template is an explicit opt-out. A configuration file is written only when
-	/// <c>{configPath}</c> occurs. Either carrier keeps the credential out of the command line and
-	/// out of the file: <c>{configPath}</c> writes a document that reads the credential from the
-	/// environment, and <c>{tokenEnvVar}</c> names that same variable in the arguments. Both put
-	/// the credential in the child environment.
+	/// A blank template opts out. Claude and Codex receive the token through the child environment.
+	/// For Agy, pass the disposable session staging root as <paramref name="configurationDirectory"/>.
+	/// The caller must revoke and remove the staged configuration at the end of the launch.
 	/// </remarks>
 	public static LaunchInjection Create(
 		IReadOnlyList<string>? agentControlArgumentTemplate,
@@ -38,7 +37,8 @@ public static class AgentControlLaunchInjection
 		string configurationDirectory,
 		string sessionId,
 		Uri endpoint,
-		string? token)
+		string? token,
+		PactSkillPublication? publication = null)
 	{
 		IReadOnlyList<string> agentControlArguments = agentControlArgumentTemplate ?? [];
 		if (agentControlArguments.Count == 0)
@@ -63,6 +63,11 @@ public static class AgentControlLaunchInjection
 		foreach (string templateArgument in agentControlArguments)
 		{
 			string argument = templateArgument;
+			if (argument == AgyDirectoryPlaceholder)
+			{
+				arguments.Add(AgyAgentControl.Write(configurationDirectory, sessionId, endpoint, token, publication));
+				continue;
+			}
 			if (argument.Contains(ConfigPathPlaceholder, StringComparison.Ordinal))
 			{
 				var configPath = WriteConfiguration(configurationDirectory, endpoint);

@@ -30,12 +30,13 @@ public sealed class ProjectTreeRowActionsHeadlessTests
 		ProjectTreeView view = new();
 		var codex = CreateSession();
 		var claude = new SessionViewModel(codex.Record with { Kind = AgentKind.Claude, Title = "Claude" });
+		var agy = new SessionViewModel(codex.Record with { Kind = AgentKind.Agy, Title = "Antigravity" });
 		var hermes = new SessionViewModel(codex.Record with { Kind = AgentKind.Hermes, Title = "Hermes" });
 		var shell = new SessionViewModel(codex.Record with { Kind = AgentKind.Pwsh, Title = "PowerShell" });
 		foreach (var build in new Func<ProjectTreeView, object, Control>[] { BuildRow, BuildRootRow })
 		{
 			var logos = new List<IImage>();
-			foreach (var session in new[] { codex, claude, hermes })
+			foreach (var session in new[] { codex, claude, hermes, agy })
 			{
 				var row = build(view, session);
 				row.Measure(new Size(400, 100));
@@ -50,7 +51,7 @@ public sealed class ProjectTreeRowActionsHeadlessTests
 				logo.Bounds.Right.ShouldBeLessThanOrEqualTo(title.Bounds.Left);
 				logos.Add(logo.Source);
 			}
-			logos.Distinct().Count().ShouldBe(3);
+			logos.Distinct().Count().ShouldBe(4);
 			build(view, shell).GetVisualDescendants().OfType<Image>().Single().IsVisible.ShouldBeFalse();
 		}
 	}

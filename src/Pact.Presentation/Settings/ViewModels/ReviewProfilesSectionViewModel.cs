@@ -18,6 +18,27 @@ public sealed class ReviewProfilesSectionViewModel : FileSectionViewModel<Review
 	{
 	}
 
+	/// <summary>Updates model choices without reloading edits or blocking the settings window.</summary>
+	public async Task RefreshAgyModelsAsync(CancellationToken cancellationToken)
+	{
+		var catalog = _catalog;
+		try
+		{
+			await catalog.RefreshAgyAsync(cancellationToken);
+		}
+		catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+		{
+			return;
+		}
+		if (catalog == _catalog)
+		{
+			foreach (var item in Items.OfType<ReviewProfileItemViewModel>())
+			{
+				item.RefreshAgyModels();
+			}
+		}
+	}
+
 	/// <inheritdoc />
 	public override async Task LoadAsync(CancellationToken cancellationToken)
 	{

@@ -73,7 +73,9 @@ public sealed partial class SkillActivationService
 		foreach (var edit in edits)
 		{
 			ArgumentNullException.ThrowIfNull(edit);
-			var change = Prepare(edit.Profile, edit.SkillName, edit.SkillFile, edit.ProjectDirectory, edit.Mode, profiles, CurrentContent);
+			var change = edit.Profile.Kind == AgentKind.Agy
+				? PrepareAgyEntry(edit, profiles, CurrentContent)
+				: Prepare(edit.Profile, edit.SkillName, edit.SkillFile, edit.ProjectDirectory, edit.Mode, profiles, CurrentContent);
 			var key = (change.FilePath.ToUpperInvariant(), change.Selector);
 			if (choices.TryGetValue(key, out var previous) && previous != edit.Mode)
 			{

@@ -27,6 +27,74 @@ public sealed class SkillMatrixPolicyTests : IDisposable
 	}
 
 	[Test]
+	public async Task Agy_reapplying_an_enabled_external_group_creates_native_entries_and_keeps_child_exceptions()
+	{
+		var paths = new AppPaths(Path.Combine(_directory.Path, "pact"));
+		var service = new SkillActivationService(paths, userHome: _directory.Path);
+		var agy = Profile(AgentKind.Agy, "agy") with { NativeConfigDirectory = null };
+		var external = Profile(AgentKind.Codex, "team");
+		Directory.CreateDirectory(Path.Combine(external.NativeConfigDirectory!, ".git"));
+		var file = Install(external, "sample");
+		var second = Install(external, "other");
+		var source = new SkillCatalogSource(SkillCatalogSourceKind.External, "team", external.NativeConfigDirectory!);
+		var group = new SkillSourceMatrixEdit(agy, source, null, SkillMode.Enabled);
+		SkillMatrixMember[] members = [new(source, "sample", file, agy), new(source, "other", second, agy)];
+		var old = service.PreviewBatch([new(agy, "other", second, null, SkillMode.Disabled, source)], [agy], [group], []);
+		await service.ApplyAsync(old, default);
+		service.InspectMatrix(agy, source, "sample", file, null).NeedsConnection.ShouldBeTrue();
+
+		var config = Path.Combine(_directory.Path, ".gemini", "config", "skills.json");
+		Directory.CreateDirectory(Path.GetDirectoryName(config)!);
+		const string original = """{"entries":[{"path":"existing","custom":true}],"exclude":["unrelated"],"extra":42}""";
+		File.WriteAllText(config, original);
+		var preview = service.PreviewBatch([], [agy], [group], members);
+		preview.AffectedFiles.ShouldContain(config);
+		File.ReadAllText(config).ShouldBe(original);
+		await service.ApplyAsync(preview, default);
+		var entries = JsonNode.Parse(File.ReadAllText(config))!["entries"]!.AsArray();
+		entries.Count.ShouldBe(2);
+		entries[1]!["path"]!.GetValue<string>().ShouldBe(Path.GetDirectoryName(file));
+		var state = service.InspectMatrix(agy, source, "sample", file, null);
+		state.EffectiveEnabled.ShouldBeTrue();
+		state.ExplicitMode.ShouldBe(SkillMode.Inherit);
+		LaunchInjection empty = new([], new Dictionary<string, string>());
+		service.ComposeLaunch(agy, null, empty, sessionId: "native").ShouldBeSameAs(empty);
+
+		var disable = service.PreviewBatch([], [agy], [group with { Mode = SkillMode.Disabled }], members);
+		await service.ApplyAsync(disable, default);
+		JsonNode.DeepEquals(JsonNode.Parse(File.ReadAllText(config)), JsonNode.Parse(original)).ShouldBeTrue();
+		File.Exists(file).ShouldBeTrue();
+	}
+
+	[Test]
+	public async Task Agy_project_entry_uses_the_package_behind_the_codex_alias_and_checks_revisions()
+	{
+		var service = new SkillActivationService(new AppPaths(Path.Combine(_directory.Path, "pact")), userHome: _directory.Path);
+		var agy = Profile(AgentKind.Agy, "agy") with { NativeConfigDirectory = null };
+		var owner = Profile(AgentKind.Codex);
+		var file = Install(Profile(AgentKind.Codex, "team"), "sample");
+		var source = new SkillCatalogSource(SkillCatalogSourceKind.External, "team", Path.GetDirectoryName(Path.GetDirectoryName(file))!);
+		var alias = Path.Combine(owner.NativeConfigDirectory!, "skills", "renamed");
+		await SkillDirectoryConnection.ApplyAsync(new(alias, Path.GetDirectoryName(file)!, Path.Combine(_directory.Path, "receipt"), true), default);
+		var config = Path.Combine(Project, ".agents", "skills.json");
+		SkillActivationBatchPreview Preview()
+		{
+			return service.PreviewBatch([new(agy, "sample", Path.Combine(alias, "SKILL.md"), Project, SkillMode.Enabled, source)], [agy, owner]);
+		}
+		var stale = Preview();
+		Directory.CreateDirectory(Path.GetDirectoryName(config)!);
+		File.WriteAllText(config, """{"exclude":["sample","other"]}""");
+		await Should.ThrowAsync<InvalidOperationException>(() => service.ApplyAsync(stale, default));
+		await service.ApplyAsync(Preview(), default);
+		var doc = JsonNode.Parse(File.ReadAllText(config))!;
+		doc["entries"]![0]!["path"]!.GetValue<string>().ShouldBe(Path.GetDirectoryName(file));
+		doc["exclude"]!.AsArray().Select(value => value!.GetValue<string>()).ShouldBe(["other"]);
+		service.InspectMatrix(agy, source, "sample", file, Project).EffectiveEnabled.ShouldBeTrue();
+		service.InspectMatrix(agy, source, "sample", file, null).EffectiveEnabled.ShouldBeFalse();
+		Preview().AffectedFiles.ShouldBeEmpty();
+	}
+
+	[Test]
 	public async Task PrivateSourceCanOnlyConfigureExistingAliasesForAnotherProfile()
 	{
 		var owner = Profile(AgentKind.Claude, "owner");

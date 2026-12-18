@@ -46,6 +46,14 @@ public sealed partial class McpCatalogService
 				Read(Path.Combine(project, ".codex", "config.toml"), (source, content) => AddCodex(source, Toml.ToModel(content), project, trusted));
 			}
 		}
+		else if (profile.Kind == AgentKind.Agy)
+		{
+			Read(NativeUserConfigurationPath(profile), (path, content) => AddAgy(path, content, null));
+			if (project is not null)
+			{
+				Read(Path.Combine(project, ".agents", "mcp_config.json"), (path, content) => AddAgy(path, content, project));
+			}
+		}
 		else
 		{
 			var settingsPaths = project is null ? new[] { ClaudeNativeSettingsPath(profile, null) } :
@@ -81,6 +89,27 @@ public sealed partial class McpCatalogService
 			catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or TomlException or ArgumentException)
 			{
 				reportDiagnostic?.Invoke($"Could not read MCP declarations in {path}.");
+			}
+		}
+
+		void AddAgy(string source, string content, string? scope)
+		{
+			if (string.IsNullOrWhiteSpace(content) || (JsonNode.Parse(content) as JsonObject)?["mcpServers"] is not JsonObject servers)
+			{
+				return;
+			}
+			foreach (var (name, node) in servers)
+			{
+				if (node is JsonObject server)
+				{
+					var transport = server.ContainsKey("serverUrl") || server.ContainsKey("url") ? "HTTP" :
+						server.ContainsKey("command") ? "stdio" : "Other";
+					result.Add(new(name, transport, source)
+					{
+						ProjectDirectory = scope,
+						IsEnabled = server["disabled"] is not JsonValue flag || !flag.TryGetValue<bool>(out var disabled) || !disabled
+					});
+				}
 			}
 		}
 

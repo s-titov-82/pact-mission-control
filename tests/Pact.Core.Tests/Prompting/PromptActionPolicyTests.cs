@@ -9,6 +9,8 @@ public sealed class PromptActionPolicyTests
 	[TestCase(PromptActionType.Prompt, AgentKind.Codex, true)]
 	[TestCase(PromptActionType.Prompt, AgentKind.Claude, true)]
 	[TestCase(PromptActionType.Prompt, AgentKind.Hermes, true)]
+	[TestCase(PromptActionType.Prompt, AgentKind.Agy, true)]
+	[TestCase(PromptActionType.TerminalCommand, AgentKind.Agy, false)]
 	[TestCase(PromptActionType.Prompt, AgentKind.Pwsh, false)]
 	[TestCase(PromptActionType.Prompt, AgentKind.Custom, false)]
 	[TestCase(PromptActionType.TerminalCommand, AgentKind.Codex, false)]

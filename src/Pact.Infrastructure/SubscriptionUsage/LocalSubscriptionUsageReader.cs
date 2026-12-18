@@ -142,6 +142,7 @@ public sealed partial class LocalSubscriptionUsageReader : ISubscriptionUsageRea
 			{
 				AgentKind.Codex => await ReadCodexAsync(profile, cancellationToken).ConfigureAwait(false),
 				AgentKind.Claude => await ReadClaudeAsync(profile, cancellationToken).ConfigureAwait(false),
+				AgentKind.Agy => await ReadAgyAsync(profile, cancellationToken).ConfigureAwait(false),
 				_ => CreateUnavailable(profile, "Unsupported profile")
 			};
 		}

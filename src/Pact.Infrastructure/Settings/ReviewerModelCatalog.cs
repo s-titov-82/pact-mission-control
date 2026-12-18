@@ -1,22 +1,47 @@
 using System.Text.Json;
 using Pact.Core.Agents;
+using Pact.Infrastructure.Platform;
 
 namespace Pact.Infrastructure.Settings;
 
-/// <summary>Reviewer model choices from the local CLI caches, without starting an agent or requesting credentials.</summary>
+/// <summary>Reviewer model choices from local caches and the Antigravity model listing.</summary>
 public sealed class ReviewerModelCatalog
 {
 	private static readonly JsonElement EmptyArray = JsonSerializer.SerializeToElement(Array.Empty<string>());
 	private readonly Dictionary<string, string[]> _codex = new(StringComparer.Ordinal);
 	private readonly List<string> _claude = ["opus", "sonnet", "haiku"];
+	private volatile string[] _agy = [];
+
+	/// <summary>Queries the installed CLI when the reviewer editor opens. Offline profiles retain their saved choice.</summary>
+	public async Task RefreshAgyAsync(CancellationToken cancellationToken)
+	{
+		if (await AgyCli.ReadAsync("models", cancellationToken).ConfigureAwait(false) is { } output)
+		{
+			SetAgyModels(output);
+		}
+	}
+
+	internal void SetAgyModels(string output) =>
+		_agy = output.Split('\n')
+			.Where(line => line.Contains('\t', StringComparison.Ordinal))
+			.Select(line => line[..line.IndexOf('\t', StringComparison.Ordinal)].Trim())
+			.Where(IsCommandValue).Distinct(StringComparer.Ordinal).ToArray();
 
 	/// <summary>Lists locally known model identifiers for a reviewer.</summary>
-	public IReadOnlyList<string> Models(AgentKind kind) => kind == AgentKind.Codex ? [.. _codex.Keys] : _claude;
+	public IReadOnlyList<string> Models(AgentKind kind) => kind switch
+	{
+		AgentKind.Codex => [.. _codex.Keys],
+		AgentKind.Agy => _agy,
+		_ => _claude
+	};
 
 	/// <summary>Lists effort levels for the selected model. An unknown Codex model uses conservative CLI choices.</summary>
-	public IReadOnlyList<string> Efforts(AgentKind kind, string model) => kind == AgentKind.Claude
-		? ["low", "medium", "high", "xhigh", "max"]
-		: _codex.TryGetValue(model, out var levels) ? levels : ["low", "medium", "high"];
+	public IReadOnlyList<string> Efforts(AgentKind kind, string model) => kind switch
+	{
+		AgentKind.Agy => ["none", "low", "medium", "high", "xhigh", "max"],
+		AgentKind.Claude => ["low", "medium", "high", "xhigh", "max"],
+		_ => _codex.TryGetValue(model, out var levels) ? levels : ["low", "medium", "high"]
+	};
 
 	/// <summary>Reads only local metadata. Missing, oversized and malformed caches yield the built-in choices.</summary>
 	public static async Task<ReviewerModelCatalog> LoadAsync(string codexHome, string claudeHome,

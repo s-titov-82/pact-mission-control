@@ -229,7 +229,8 @@ public sealed class SessionRuntimeCoordinator : IDisposable
 				options.WorkingDirectory,
 				options.Columns,
 				options.Rows,
-				options.EnvironmentVariables).ConfigureAwait(false);
+				options.EnvironmentVariables,
+				observeChildExit: kind == AgentKind.Agy).ConfigureAwait(false);
 			cancellationToken.ThrowIfCancellationRequested();
 
 			lock (_lifecycleGate)

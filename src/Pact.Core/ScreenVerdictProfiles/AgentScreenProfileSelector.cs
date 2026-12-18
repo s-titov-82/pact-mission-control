@@ -18,6 +18,7 @@ public static class AgentScreenProfileSelector
 	{
 		AgentKind.Claude => ClaudeScreenProfile.Instance,
 		AgentKind.Codex => CodexScreenProfile.Instance,
+		AgentKind.Agy => AgyScreenProfile.Instance,
 		AgentKind.Pwsh => PwshScreenProfile.Instance,
 		_ => QuiescenceScreenProfile.Instance
 	};

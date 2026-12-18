@@ -80,6 +80,34 @@ public sealed class McpCatalogWindowTests
 	}
 
 	[AvaloniaTest]
+	public async Task AgyProjectServerHasNativeMappingChoices()
+	{
+		using var temp = TemporaryDirectory.Create();
+		var project = Path.Combine(temp.Path, "project");
+		var native = Directory.CreateDirectory(Path.Combine(project, ".agents")).FullName;
+		await File.WriteAllTextAsync(Path.Combine(native, "mcp_config.json"), """{"mcpServers":{"project_probe":{"command":"node","disabled":true}}}""");
+		var profile = new AgentProfileRecord("ag", AgentKind.Agy, "Agy", "agy", null, "pwsh");
+		var window = new McpCatalogWindow(new AppPaths(Path.Combine(temp.Path, "data")), [profile], [project], project);
+		var matrix = window.FindControl<StackPanel>("MappingRows")!;
+		var inspected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		window.FindControl<TreeView>("Servers")!.Items.CollectionChanged += (_, _) => inspected.TrySetResult();
+		try
+		{
+			window.Show();
+			await inspected.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			var options = matrix.GetLogicalDescendants().OfType<ToggleButton>().ToDictionary(button => AutomationProperties.GetName(button)!);
+			foreach (var mode in new[] { "On", "Off", "Inherit" })
+			{
+				Assert.That(options[$"{mode}: project_probe (native) — Agy"].IsEnabled, Is.True);
+			}
+		}
+		finally
+		{
+			window.Close();
+		}
+	}
+
+	[AvaloniaTest]
 	public async Task UntrustedCodexProjectDisablesOnlyChoicesForProjectOnlyDeclarations()
 	{
 		using var temp = TemporaryDirectory.Create();

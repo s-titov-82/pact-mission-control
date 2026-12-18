@@ -9,8 +9,7 @@ public enum TerminalStartMode
 	Normal,
 
 	/// <summary>
-	/// Resume the session's previous conversation. Requires both a resume command template on
-	/// the profile and a stored resume id on the session.
+	/// Resume directly by conversation ID or through the agent's workspace history.
 	/// </summary>
 	Resume,
 

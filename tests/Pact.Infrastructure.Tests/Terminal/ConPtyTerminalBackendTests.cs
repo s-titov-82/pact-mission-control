@@ -175,6 +175,7 @@ public sealed class ConPtyTerminalBackendTests
 			.ShouldBe(
 				"PACT_ORIGIN=1;BOUNDARY=1;OUTSIDE_WIDTH=0;OUTSIDE_HEIGHT=0");
 		await backend.StopAsync(timeout.Token);
+		backend.HasChildExited.ShouldBeTrue();
 	}
 
 	[Test]
