@@ -5,7 +5,8 @@
     <PackageReference Include="YamlDotNet" />
     <PackageReference Include="Tomlyn" />
     <PackageReference Include="Microsoft.Data.Sqlite.Core" />
-    <PackageReference Include="SQLitePCLRaw.bundle_winsqlite3" />
+    <PackageReference Include="SQLitePCLRaw.bundle_winsqlite3" Condition="!$([MSBuild]::IsOSPlatform('Linux'))" />
+    <PackageReference Include="SQLitePCLRaw.bundle_sqlite3" Condition="$([MSBuild]::IsOSPlatform('Linux'))" />
     <PackageReference Include="Google.Protobuf" />
     <PackageReference Include="Grpc.Tools" PrivateAssets="all" />
     <Protobuf Include="Sessions/AgyHistory.proto" GrpcServices="None" Access="Internal" />
@@ -26,6 +27,8 @@
     <Content Include="Defaults\**\*.*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
+  </ItemGroup>
+  <ItemGroup Condition="!$([MSBuild]::IsOSPlatform('Linux'))">
     <Content Include="..\..\third_party\conpty\1.25.260303002\win10-x64\conpty.dll" Link="conpty\conpty.dll">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>

@@ -1,4 +1,5 @@
 using Pact.Core.Agents;
+using Pact.Infrastructure.Sessions;
 using Pact.Presentation.Services;
 using Pact.Presentation.ViewModels;
 
@@ -78,6 +79,21 @@ internal sealed class ResumeCaptureService(
 				return null;
 			}
 
+			// A Linux Codex TUI may still be showing a permission prompt or a
+			// pending draft. Resolve its writer lock before sending any input.
+			if (OperatingSystem.IsLinux() && session.Record.Kind == AgentKind.Codex
+				&& controller.ProcessId is int pid && !controller.HasChildExited)
+			{
+				var profile = AvaloniaMainShellController.SourceProfile(session.Record);
+				var id = await Task.Run(() => ConversationTransfer.TryFindCodexThread(profile, pid), cancellationToken);
+				if (id.HasValue && !controller.HasChildExited
+					&& _runtimeCoordinator.TryGetRuntime(session.Record.Id, out var live) && ReferenceEquals(live, runtime)
+					&& await TrySaveResumeCommandAsync(session,
+						AgentResumeCommandExtractor.BindCodexThread(session.Record.ResumeCommand, id.Value), cancellationToken))
+				{
+					return null;
+				}
+			}
 			await showSessionTerminalAsync(session);
 			// Agy can switch conversations with /resume or /clear. Only trust the new exit line.
 			if (session.Record.Kind == AgentKind.Agy)
@@ -168,6 +184,12 @@ internal sealed class ResumeCaptureService(
 				session.Record.ResumeCommand,
 				resumeId,
 				session.Record.Kind);
+		return await TrySaveResumeCommandAsync(session, resumeCommand, cancellationToken);
+	}
+
+	private async Task<bool> TrySaveResumeCommandAsync(
+		SessionViewModel session, string? resumeCommand, CancellationToken cancellationToken)
+	{
 		if (string.IsNullOrWhiteSpace(resumeCommand)
 			|| !AgentResumeCommandExtractor.IsConcreteResumeCommand(resumeCommand))
 		{

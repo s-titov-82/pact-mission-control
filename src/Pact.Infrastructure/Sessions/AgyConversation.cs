@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Reflection;
+using System.Runtime.InteropServices;
 using Google.Protobuf;
 using Google.Protobuf.WellKnownTypes;
 using Microsoft.Data.Sqlite;
@@ -10,6 +12,17 @@ namespace Pact.Infrastructure.Sessions;
 // CLI 1.6 opens a version-1 trajectory by ID and manages its own summary index.
 internal static class AgyConversation
 {
+	static AgyConversation()
+	{
+		if (OperatingSystem.IsLinux())
+		{
+			// Ubuntu ships only the versioned SONAME without the SQLite development package.
+			var sqlite = NativeLibrary.Load("libsqlite3.so.0");
+			NativeLibrary.SetDllImportResolver(Assembly.Load("SQLitePCLRaw.provider.sqlite3"),
+				(name, _, _) => name == "sqlite3" ? sqlite : 0);
+		}
+	}
+
 	private const int User = 14;
 	private const int Assistant = 15;
 	private const int Completed = 3;

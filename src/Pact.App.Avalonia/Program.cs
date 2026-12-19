@@ -7,14 +7,20 @@ namespace Pact.App.Avalonia;
 
 internal static partial class Program
 {
+	// GTK can replace WAYLAND_DISPLAY with a sentinel when hosting X11 windows.
+	internal static string? DesktopWaylandDisplay { get; private set; }
+
 	[STAThread]
 	public static int Main(string[] args)
 	{
+		DesktopWaylandDisplay = Environment.GetEnvironmentVariable("WAYLAND_DISPLAY");
+#if WINDOWS
 		// COM appends -Embedding to the notification toolkit's registered launch command.
 		if (args.Contains("-ToastActivated", StringComparer.Ordinal))
 		{
 			return Task.Run(Platform.WindowsNotificationActivation.ForwardActivation).GetAwaiter().GetResult();
 		}
+#endif
 		var options = AppLaunchOptions.Parse(args);
 		var profile = options.Profile;
 		var probeRunner = EngineProbeRunner.TryCreate(
@@ -23,7 +29,14 @@ internal static partial class Program
 		if (!AppDataProcessLease.TryAcquire(profile.RootDirectory, out var lease))
 		{
 			var message = AppProfileDefaults.DataRootInUseMessage(profile);
-			_ = MessageBoxW(IntPtr.Zero, message, AppProfileDefaults.ProductTitle, 0x30);
+			if (OperatingSystem.IsWindows())
+			{
+				_ = MessageBoxW(IntPtr.Zero, message, AppProfileDefaults.ProductTitle, 0x30);
+			}
+			else
+			{
+				Console.Error.WriteLine(message);
+			}
 			return 2;
 		}
 

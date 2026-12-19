@@ -33,7 +33,14 @@ internal sealed partial class RightActionsPanel : UserControl
 	internal void SetPanelPinned(bool pinned)
 	{
 		var label = pinned ? "Unpin actions panel" : "Pin actions panel";
-		RightPanelPinButton.Content = pinned ? "\uE77A" : "\uE718";
+		RightPanelPinButton.Content = new PathIcon
+		{
+			Width = 16,
+			Height = 16,
+			Data = global::Avalonia.Media.Geometry.Parse(pinned
+				? "M4 1 H12 V3 H11 V8 L14 10 V11 H8.75 L8 16 L7.25 11 H2 V10 L5 8 V3 H4 Z"
+				: "M8 1 L15 8 L14 9 L13 8 L10 11 L9 14 L6 11 L1 15 L5 10 L2 7 L5 6 L8 3 L7 2 Z")
+		};
 		ToolTip.SetTip(RightPanelPinButton, label);
 		AutomationProperties.SetName(RightPanelPinButton, label);
 	}

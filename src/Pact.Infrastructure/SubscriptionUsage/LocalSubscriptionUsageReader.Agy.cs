@@ -14,10 +14,6 @@ public sealed partial class LocalSubscriptionUsageReader
 			return CreateUnavailable(profile, "Usage requires the default agy profile.");
 		}
 		var executable = SkillActivationService.NativeExecutable(profile);
-		if (!Path.IsPathFullyQualified(executable) || !Path.GetFileName(executable).Equals("agy.exe", StringComparison.OrdinalIgnoreCase))
-		{
-			executable = "agy.exe";
-		}
 		var output = await AgyCli.ReadAsync("usage --json", token, executable).ConfigureAwait(false);
 		return ParseAgyUsage(profile, output);
 	}

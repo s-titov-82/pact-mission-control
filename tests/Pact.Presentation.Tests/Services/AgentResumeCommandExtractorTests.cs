@@ -5,6 +5,17 @@ namespace Pact.Presentation.Tests.Services;
 
 public sealed class AgentResumeCommandExtractorTests
 {
+	[TestCase("/usr/local/bin/codex --model gpt-5.4 resume", "/usr/local/bin/codex --model gpt-5.4 resume")]
+	[TestCase("codex --profile work resume 12345678", "codex --profile work resume")]
+	[TestCase(null, "codex resume")]
+	public void Live_codex_thread_preserves_profile(string? template, string expected)
+	{
+		var id = Guid.NewGuid();
+		var command = AgentResumeCommandExtractor.BindCodexThread(template, id);
+		command.ShouldBe($"{expected} {id:D}");
+		AgentResumeCommandExtractor.IsConcreteResumeCommand(command).ShouldBeTrue();
+	}
+
 	[Test]
 	public void Transfer_targets_only_generic_qualified_agy_commands()
 	{

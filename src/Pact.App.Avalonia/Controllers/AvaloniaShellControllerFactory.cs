@@ -106,7 +106,9 @@ internal sealed class AvaloniaShellControllerFactory
 			terminalHost,
 			webPageHostFactory,
 			_webMonitorSnapshotReader,
-			static () => new ConPtyTerminalBackend(),
+			static () => OperatingSystem.IsLinux()
+				? new LinuxPtyTerminalBackend(Program.DesktopWaylandDisplay)
+				: new ConPtyTerminalBackend(),
 			_terminalCommandResolver.ResolveCommandLineAsync,
 			_gitCliRunner,
 			_executableLocator,

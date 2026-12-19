@@ -181,6 +181,9 @@ function Test-PactReleaseWorkflow {
 
     foreach ($contract in @(
             @('runs-on:\s*windows-2025', 'windows-2025 release runner'),
+            @('needs:\s*ubuntu', 'Ubuntu packaging before release'),
+            @('Join-UbuntuRelease\.ps1', 'verify Ubuntu assets and include preview notes'),
+            @('subject-checksums:\s*artifacts/ubuntu/.*/SHA256SUMS-ubuntu\.txt', 'Ubuntu provenance attestation'),
             @('tags:\s*\r?\n\s+-\s+["'']v\[0-9\]\+\.\[0-9\]\+\.\[0-9\]\+["'']', 'version-tag trigger'),
             @('workflow_dispatch:', 'manual release dispatch'),
             @('Invoke-NativeWebViewGate\.ps1 -SelfTest', 'native-gate contract self-test'),
@@ -222,8 +225,8 @@ function Test-PactReleaseWorkflow {
     $attestPins = [regex]::Matches(
         $Text,
         '(?m)^\s*uses:\s*actions/attest@f7c74d28b9d84cb8768d0b8ca14a4bac6ef463e6\s+#\s+v4\s*$')
-    if ($attestPins.Count -ne 2) {
-        throw "Release workflow must use the reviewed actions/attest v4 commit exactly twice; found $($attestPins.Count)."
+    if ($attestPins.Count -ne 3) {
+        throw "Release workflow must use the reviewed actions/attest v4 commit exactly three times; found $($attestPins.Count)."
     }
 
     Assert-PactSixBoundedTestCommands -Text $Text -WorkflowName 'Release'
@@ -343,6 +346,8 @@ if (-not [string]::IsNullOrWhiteSpace($CiWorkflow)) {
 
 if (-not [string]::IsNullOrWhiteSpace($ReleaseWorkflow)) {
     $releasePath = [System.IO.Path]::GetFullPath($ReleaseWorkflow)
+    $ubuntu = Get-Content -LiteralPath (Join-Path (Split-Path -Parent $releasePath) 'ubuntu.yml') -Raw
+    Test-PactCommonWorkflow -Text $ubuntu
     Test-PactReleaseWorkflow -Text (Get-Content -LiteralPath $releasePath -Raw)
     Write-Output "PASS: release workflow permissions and action pins are valid: $releasePath"
 }

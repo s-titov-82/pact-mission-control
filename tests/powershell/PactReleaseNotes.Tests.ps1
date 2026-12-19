@@ -100,7 +100,39 @@ try
 		}
 	}
 
-	Write-Output 'PASS: release notes come from the changelog entry and refuse a missing or empty section.'
+	$ubuntu = Join-Path $root 'ubuntu'
+	$null = [IO.Directory]::CreateDirectory($ubuntu)
+	$stem = 'pact-mission-control-1.3.0-ubuntu-x64'
+	$checksums = foreach ($extension in @('deb', 'tar.gz', 'md'))
+	{
+		$file = "$stem.$extension"
+		$path = Join-Path $ubuntu $file
+		[IO.File]::WriteAllText($path, "## Ubuntu x64 preview 1.3.0`n`nUbuntu $extension`n")
+		"$((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()) *$file"
+	}
+	[IO.File]::WriteAllText((Join-Path $ubuntu 'SHA256SUMS-ubuntu.txt'), ($checksums -join "`n") + "`n")
+	$join = Join-Path $PSScriptRoot '../../tools/Join-UbuntuRelease.ps1'
+	& $join -Version '1.3.0' -Directory $ubuntu -NotesPath $notesPath
+	$combined = [IO.File]::ReadAllText($notesPath)
+	if ($combined -cne "$($notes.TrimEnd())`n`n## Ubuntu x64 preview 1.3.0`n`nUbuntu md`n")
+	{
+		throw 'Ubuntu notes must follow the unchanged Windows notes.'
+	}
+	[IO.File]::AppendAllText((Join-Path $ubuntu "$stem.deb"), 'corrupt')
+	try
+	{
+		& $join -Version '1.3.0' -Directory $ubuntu -NotesPath $notesPath
+		throw 'A modified Ubuntu package was accepted.'
+	}
+	catch
+	{
+		if (-not $_.Exception.Message.Contains('checksums do not match')) { throw }
+	}
+	if ([IO.File]::ReadAllText($notesPath) -cne $combined)
+	{
+		throw 'A failed verification must leave the release notes intact.'
+	}
+	Write-Output 'PASS: release notes require a changelog entry and verified Ubuntu files.'
 }
 finally
 {

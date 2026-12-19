@@ -32,7 +32,9 @@ internal sealed partial class AvaloniaClipboardService : IClipboardService
 		_setTextAsync = setTextAsync ?? throw new ArgumentNullException(nameof(setTextAsync));
 	}
 
-	public uint ChangeSequence => GetClipboardSequenceNumber();
+	public bool SupportsChangeSequence => OperatingSystem.IsWindows() || GtkClipboardChanges.TryConnect();
+
+	public uint ChangeSequence => OperatingSystem.IsWindows() ? GetClipboardSequenceNumber() : GtkClipboardChanges.Sequence;
 
 	public async Task<IReadOnlyList<string>> GetFilePathsAsync()
 	{

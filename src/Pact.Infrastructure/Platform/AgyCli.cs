@@ -7,14 +7,22 @@ namespace Pact.Infrastructure.Platform;
 /// <summary>Runs only agy's read-only metadata commands, without a shell or interactive input.</summary>
 internal static class AgyCli
 {
-	internal static async Task<string?> ReadAsync(string arguments, CancellationToken cancellationToken, string executable = "agy.exe")
+	internal static string ResolveExecutable(string? executable)
+	{
+		var name = OperatingSystem.IsWindows() ? "agy.exe" : "agy";
+		var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+		return executable is not null && Path.IsPathFullyQualified(executable)
+			&& Path.GetFileName(executable).Equals(name, comparison) ? executable : name;
+	}
+
+	internal static async Task<string?> ReadAsync(string arguments, CancellationToken cancellationToken, string? executable = null)
 	{
 		cancellationToken.ThrowIfCancellationRequested();
 		using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 		timeout.CancelAfter(TimeSpan.FromSeconds(15));
 		using Process process = new()
 		{
-			StartInfo = new(executable, arguments)
+			StartInfo = new(ResolveExecutable(executable), arguments)
 			{
 				UseShellExecute = false,
 				CreateNoWindow = true,

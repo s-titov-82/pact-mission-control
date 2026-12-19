@@ -204,6 +204,25 @@ public sealed class AgentScreenProfileTests
 	}
 
 	[Test]
+	public void Codex_mcp_approval_field_requires_input_only_while_the_form_is_open()
+	{
+		const string screen = """
+			Field 1/1
+			Allow the pact MCP server to run tool "pact_list_cards"?
+			› 1. Allow                   Run the tool and continue
+			  2. Allow for this session  Run the tool and remember this choice
+			  3. Always allow
+			  4. Cancel
+			enter to submit    esc to cancel
+			""";
+		var verdict = CodexScreenProfile.Instance.Classify(screen);
+		verdict.State.ShouldBe(TerminalScreenVerdictState.InputRequested);
+		verdict.Description.ShouldContain("pact_list_cards");
+		CodexScreenProfile.Instance.Classify(screen + "\nWorked for 3s\n› ").State
+			.ShouldNotBe(TerminalScreenVerdictState.InputRequested);
+	}
+
+	[Test]
 	public void Codex_structured_question_requests_input()
 	{
 		const string screen =

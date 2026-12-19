@@ -269,10 +269,10 @@ internal sealed class AvaloniaWebPageHost : IWebPageHost, IWebPageProcessAttribu
 			(() => {
 			    const root = document.documentElement;
 			    const html = root === null ? "" : root.outerHTML;
-			    return {
+			    return JSON.stringify({
 			        html: html.slice({{range.Offset}}, {{range.Offset}} + {{range.MaxChars}}),
 			        totalLength: html.length
-			    };
+			    });
 			})()
 			""");
 		var scriptResult = await Dispatcher.UIThread.InvokeAsync(
@@ -292,12 +292,14 @@ internal sealed class AvaloniaWebPageHost : IWebPageHost, IWebPageProcessAttribu
 		CancellationToken cancellationToken)
 	{
 		cancellationToken.ThrowIfCancellationRequested();
-		var script = WebMonitorDomCodec.BuildScript(query);
+		// WebKitGTK converts a JS object to "[object Object]". The decoder
+		// accepts both plain JSON and the JSON string wrapped by WebView2.
+		var script = $"JSON.stringify({WebMonitorDomCodec.BuildScript(query)})";
 		var scriptResult = await Dispatcher.UIThread.InvokeAsync(
 			() =>
 			{
 				cancellationToken.ThrowIfCancellationRequested();
-				return _webView.InvokeScript(script);
+				return _scriptInvoker(_webView, script);
 			});
 		return WebMonitorDomCodec.DecodeEvaluation(query, scriptResult);
 	}
@@ -376,13 +378,23 @@ internal sealed class AvaloniaWebPageHost : IWebPageHost, IWebPageProcessAttribu
 
 	private void BeginNavigation(string? url)
 	{
-		_navigationGeneration++;
+		// WebKit can send unpaired starts. Only a completion supersedes an
+		// outstanding GTK result, including its title and favicon probes.
+		if (!OperatingSystem.IsLinux())
+		{
+			_navigationGeneration++;
+		}
 		_httpError = null;
 		ClearFailureSurface();
-		_isNavigationLoading = true;
+		// WebKitGTK also reports starts for frame and in-page navigations that
+		// never produce a top-level completion. Keep an existing page interactive.
+		_isNavigationLoading = !OperatingSystem.IsLinux() || !_hasDocument;
 		ApplyNativeVisibility();
 		RecordDiagnostic("navigation-started", $"source={url ?? string.Empty}");
-		NavigationStarted?.Invoke(this, EventArgs.Empty);
+		if (_isNavigationLoading)
+		{
+			NavigationStarted?.Invoke(this, EventArgs.Empty);
+		}
 	}
 
 	private void OnNavigationCompleted(object? sender, WebViewNavigationCompletedEventArgs args)
@@ -395,7 +407,7 @@ internal sealed class AvaloniaWebPageHost : IWebPageHost, IWebPageProcessAttribu
 			}
 			var url = args.Request?.AbsoluteUri ?? Source?.AbsoluteUri ?? string.Empty;
 			RecordDiagnostic("navigation-completed", $"source={url};success={args.IsSuccess}");
-			var generation = _navigationGeneration;
+			var generation = OperatingSystem.IsLinux() ? ++_navigationGeneration : _navigationGeneration;
 			_eventTasks.TryRun("browser-navigation-result",
 				() => CompleteNavigationAsync(url, args.IsSuccess, generation));
 		});
@@ -404,6 +416,18 @@ internal sealed class AvaloniaWebPageHost : IWebPageHost, IWebPageProcessAttribu
 	private void AttachBrowser()
 	{
 		DetachBrowser();
+		if (OperatingSystem.IsLinux() && _webView.TryGetPlatformHandle() is IGtkWebViewPlatformHandle gtk)
+		{
+			var generation = _faviconGeneration;
+			WebKitGtkBrowser.ObserveIcon(gtk.WebKitWebView, png =>
+			{
+				if (_disposed == 0 && generation == _faviconGeneration)
+				{
+					FaviconChanged?.Invoke(this, png);
+				}
+			}, MaxFaviconBytes);
+			return;
+		}
 		_browser = WindowsWebView2BackgroundVisibility.TryGetCore(_webView);
 		_browser?.NavigationStarting += OnBrowserNavigationStarting;
 		_browser?.NavigationCompleted += OnBrowserNavigationCompleted;

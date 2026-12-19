@@ -51,6 +51,10 @@ internal sealed class AvaloniaWebPageHostFactory(Panel container) : IWebPageHost
 				Focusable = true,
 				IsVisible = false
 			};
+			if (OperatingSystem.IsLinux())
+			{
+				GtkWebViewLayout.Attach(webView);
+			}
 			if (_userDataFolder is not null)
 			{
 				AvaloniaWebViewEnvironment.Configure(webView, _userDataFolder, _profileName);

@@ -7,6 +7,9 @@ namespace Pact.Core.Platform;
 /// </summary>
 public interface IClipboardService
 {
+	/// <summary>Whether the host can detect clipboard writes by other processes.</summary>
+	bool SupportsChangeSequence => true;
+
 	/// <summary>
 	/// Gets a number that changes whenever any process writes the clipboard, letting callers
 	/// notice a copy they did not make themselves.

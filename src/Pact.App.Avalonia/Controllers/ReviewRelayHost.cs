@@ -75,7 +75,7 @@ internal sealed class ReviewRelayHost(
 				kind: profile.Kind,
 				title: $"Review · {profile.DisplayName}",
 				workingDirectory: workspace.RootPath,
-				launchCommand: profile.CommandTemplate,
+				launchCommand: ReviewerCommand(profile),
 				resumeCommand: null,
 				cancellationToken: cancellationToken,
 				workspaceId: workspace.Id,
@@ -84,6 +84,19 @@ internal sealed class ReviewRelayHost(
 		});
 		_trace($"review-launch phase=session-created reviewer={reviewerSessionId} kind={profile.Kind}");
 		return reviewerSessionId;
+	}
+
+	private static string ReviewerCommand(ReviewProfile profile)
+	{
+		const string option = "--approve-for-me";
+		var command = profile.CommandTemplate;
+		// Codex rejects repeated switches. Keep the saved profile and ordinary tabs unchanged.
+		if (profile.Kind != AgentKind.Codex || command.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+			.Any(token => token.Trim('"', '\'') == option))
+		{
+			return command;
+		}
+		return $"{command.TrimEnd()} {option}";
 	}
 
 	public async Task<ReviewerStart> StartReviewerAsync(string reviewerSessionId, CancellationToken cancellationToken)

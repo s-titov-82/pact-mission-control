@@ -11,7 +11,7 @@ internal sealed partial class AvaloniaMainShellController
 	private bool _transferInProgress;
 	internal string? AgyConversationHome { get; init; }
 
-	private static AgentProfileRecord SourceProfile(SessionRecord session) =>
+	internal static AgentProfileRecord SourceProfile(SessionRecord session) =>
 		new(session.LaunchProfileId ?? "", session.Kind, session.Title, session.LaunchCommand, session.ResumeCommand, "")
 		{
 			NativeConfigDirectory = session.NativeConfigDirectory

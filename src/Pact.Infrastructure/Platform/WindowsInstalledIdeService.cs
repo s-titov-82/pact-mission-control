@@ -109,6 +109,10 @@ public sealed class WindowsInstalledIdeService : IInstalledIdeService, IDisposab
 	private static Func<CancellationToken, IReadOnlyList<InstalledIde>> CreateDiscovery(IExecutableLocator locator)
 	{
 		ArgumentNullException.ThrowIfNull(locator);
+		if (!OperatingSystem.IsWindows())
+		{
+			return static _ => [];
+		}
 		var discovery = new WindowsIdeDiscovery(locator,
 			Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
 			Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),

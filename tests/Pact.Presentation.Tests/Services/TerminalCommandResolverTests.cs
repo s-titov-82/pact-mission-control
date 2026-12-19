@@ -7,6 +7,26 @@ namespace Pact.Presentation.Tests.Services;
 public sealed partial class TerminalCommandResolverTests
 {
 	[Test]
+	[Platform("Linux")]
+	public async Task Bash_receives_appended_arguments_literally()
+	{
+		const string expected = "Pact Root/$HOME/`pwd`/it's \"quoted\"";
+		TerminalCommandResolver resolver = new(new FakeExecutableLocator(new Dictionary<string, string>()));
+		var command = await resolver.ResolveCommandLineAsync("printf '%s'", [expected]);
+		using var process = Process.Start(new ProcessStartInfo("/bin/bash")
+		{
+			ArgumentList = { "-c", command! },
+			RedirectStandardOutput = true,
+			UseShellExecute = false
+		})!;
+		var output = await process.StandardOutput.ReadToEndAsync();
+		await process.WaitForExitAsync();
+		process.ExitCode.ShouldBe(0);
+		output.ShouldBe(expected);
+	}
+
+	[Test]
+	[Platform("Win")]
 	public async Task ResolveCommandLineAsync_resolves_shell_to_quoted_full_path()
 	{
 		TerminalCommandResolver resolver = new(new FakeExecutableLocator(
@@ -21,6 +41,7 @@ public sealed partial class TerminalCommandResolverTests
 	}
 
 	[Test]
+	[Platform("Win")]
 	public async Task ResolveCommandLineAsync_preserves_shell_arguments()
 	{
 		TerminalCommandResolver resolver = new(new FakeExecutableLocator(
@@ -35,6 +56,7 @@ public sealed partial class TerminalCommandResolverTests
 	}
 
 	[Test]
+	[Platform("Win")]
 	public async Task ResolveCommandLineAsync_wraps_non_shell_path_command_in_profile_shell()
 	{
 		TerminalCommandResolver resolver = new(new FakeExecutableLocator(
@@ -46,6 +68,7 @@ public sealed partial class TerminalCommandResolverTests
 	}
 
 	[Test]
+	[Platform("Win")]
 	public async Task Appended_arguments_reach_a_bare_powershell_command_literally()
 	{
 		const string expected = """C:\Pact Root\$cash`tick's\PactMcpSkill.md\""";
@@ -62,6 +85,7 @@ public sealed partial class TerminalCommandResolverTests
 	}
 
 	[Test]
+	[Platform("Win")]
 	public async Task Appended_arguments_reach_a_path_qualified_command_as_win32_argv()
 	{
 		const string expected = """developer_instructions=C:\Pact Root\$cash`tick's.md""";
@@ -98,6 +122,7 @@ public sealed partial class TerminalCommandResolverTests
 	}
 
 	[Test]
+	[Platform("Win")]
 	public void BuildPowerShellProfileCommand_keeps_quoted_arguments_intact_for_the_agent()
 	{
 		var commandLine = TerminalCommandResolver.BuildPowerShellProfileCommand(
@@ -110,6 +135,7 @@ public sealed partial class TerminalCommandResolverTests
 	}
 
 	[Test]
+	[Platform("Win")]
 	public void BuildPowerShellProfileCommand_keeps_a_trailing_directory_separator_literal()
 	{
 		var commandLine = TerminalCommandResolver.BuildPowerShellProfileCommand(

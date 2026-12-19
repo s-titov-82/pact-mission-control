@@ -4,7 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <VersionPrefix>0.4.0</VersionPrefix>
+    <VersionPrefix>0.5.0</VersionPrefix>
     <Authors>Sergei Titov</Authors>
     <Company>Sergei Titov</Company>
     <Product>PACT:&gt; Mission Control</Product>
@@ -14,6 +14,8 @@
     <RepositoryType>git</RepositoryType>
     <RepositoryUrl>https://github.com/s-titov-82/pact-mission-control</RepositoryUrl>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <!-- Only projects that transitively depend on platform-specific packages need a second lock. -->
+    <NuGetLockFilePath Condition="$([MSBuild]::IsOSPlatform('Linux')) and Exists('$(MSBuildProjectDirectory)/packages.linux.lock.json')">$(MSBuildProjectDirectory)/packages.linux.lock.json</NuGetLockFilePath>
     <NuGetAudit>true</NuGetAudit>
     <NuGetAuditMode>all</NuGetAuditMode>
   </PropertyGroup>

@@ -104,7 +104,7 @@ internal sealed class WindowsWebViewProfileDataCleaner : IWebViewProfileDataClea
 	{
 		ArgumentNullException.ThrowIfNull(webView);
 		ArgumentNullException.ThrowIfNull(request);
-		if (webView.TryGetPlatformHandle() is not IWindowsWebView2PlatformHandle platformHandle)
+		if (!OperatingSystem.IsWindows() || webView.TryGetPlatformHandle() is not IWindowsWebView2PlatformHandle platformHandle)
 		{
 			throw new InvalidOperationException("The Windows WebView2 adapter has no CoreWebView2 handle.");
 		}

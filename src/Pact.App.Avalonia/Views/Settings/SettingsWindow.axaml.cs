@@ -47,7 +47,11 @@ internal sealed partial class SettingsWindow : Window, IDisposable
 	private bool _closeApproved;
 	private bool _closePromptRunning;
 	private bool _closing;
+#if WINDOWS
 	private WindowsAttentionNotification? _testNotification;
+#else
+	private LinuxAttentionNotification? _testNotification;
+#endif
 
 	public SettingsWindow()
 	{
@@ -554,7 +558,11 @@ internal sealed partial class SettingsWindow : Window, IDisposable
 		{
 			case "TestNotification" when button.DataContext is AppearanceSectionViewModel { ShowNotifications: true } preview:
 				_testNotification?.Dispose();
+#if WINDOWS
 				_testNotification = new WindowsAttentionNotification("PactPreview", "Pact · Test notification",
+#else
+				_testNotification = new LinuxAttentionNotification("Pact · Test notification",
+#endif
 					"This is a preview of your notification settings.", preview.GetPreviewPreferences(),
 					Activate, ex => RunEvent("settings-notification-preview", () => _reportUserFailureAsync(ex)));
 				break;

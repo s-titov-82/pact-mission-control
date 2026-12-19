@@ -10,6 +10,8 @@ public static class AgyAgentControl
 {
 	private const string ConfigName = "mcp_config.json";
 	private const string GuidanceName = "AGENTS.md";
+	private const string McpSkillName = "PactMcpSkill.md";
+	private const string CommonSkillName = "PactCommonSkill.md";
 	private const string SettingsName = "pact-settings.json";
 
 	internal static string Write(string stagingRoot, string sessionId, Uri endpoint, string token, PactSkillPublication? publication)
@@ -35,7 +37,19 @@ public static class AgyAgentControl
 		AgentControlLaunchInjection.WriteConfiguration(agents, ConfigName, json.ToJsonString(), overwrite: true);
 		if (!string.IsNullOrWhiteSpace(publication?.CommonSkillPath) && !string.IsNullOrWhiteSpace(publication.McpSkillPath))
 		{
-			var guidance = PactInstructionText.Build(true, publication.McpSkillPath, publication.CommonSkillPath);
+			// Agy can read its added workspace without a separate outside-workspace grant.
+			var mcp = AgentControlLaunchInjection.WriteConfiguration(workspace, McpSkillName,
+				File.ReadAllText(publication.McpSkillPath), overwrite: true);
+			var common = AgentControlLaunchInjection.WriteConfiguration(workspace, CommonSkillName,
+				File.ReadAllText(publication.CommonSkillPath), overwrite: true);
+			var guidance = PactInstructionText.Build(true, mcp, common);
+			var schemas = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+				".gemini", "antigravity-cli", "mcp", "pact");
+			guidance += " Antigravity can defer Pact tools. If a requested tool is missing from the initial list,"
+				+ $" use the built-in file reader directly on `{Path.Combine(schemas, "<tool_name>.json")}`"
+				+ " (replace <tool_name> with e.g. pact_request_review or pact_get_review_turn),"
+				+ " then use Antigravity's built-in MCP invocation tool. Do not list directories or run shell commands"
+				+ " to discover Pact tools. A schema alone does not confirm that a call succeeded.";
 			AgentControlLaunchInjection.WriteConfiguration(workspace, GuidanceName, guidance, overwrite: true);
 		}
 		return workspace;
@@ -265,7 +279,8 @@ public static class AgyAgentControl
 		var workspace = Workspace(stagingRoot, sessionId);
 		var agents = Path.Combine(workspace, ".agents");
 		if (IsLink(workspace) || IsLink(agents) || File.Exists(Path.Combine(workspace, SettingsName)) || File.Exists(Path.Combine(agents, ConfigName))
-			|| File.Exists(Path.Combine(agents, "skills.json")) || File.Exists(Path.Combine(workspace, GuidanceName)))
+			|| File.Exists(Path.Combine(agents, "skills.json")) || File.Exists(Path.Combine(workspace, GuidanceName))
+			|| File.Exists(Path.Combine(workspace, McpSkillName)) || File.Exists(Path.Combine(workspace, CommonSkillName)))
 		{
 			throw new IOException("The previous Antigravity session workspace could not be cleared.");
 		}
@@ -288,6 +303,8 @@ public static class AgyAgentControl
 				File.Delete(Path.Combine(agents, "skills.json"));
 			}
 			File.Delete(Path.Combine(workspace, GuidanceName));
+			File.Delete(Path.Combine(workspace, McpSkillName));
+			File.Delete(Path.Combine(workspace, CommonSkillName));
 			File.Delete(Path.Combine(workspace, SettingsName));
 			if (Directory.Exists(agents))
 			{

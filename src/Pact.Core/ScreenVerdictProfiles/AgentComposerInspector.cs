@@ -133,6 +133,14 @@ public static class AgentComposerInspector
 			{
 				if (!screen.Rows[footer].IsWrapped && IsCodexFooter(screen.Rows[footer].Text))
 				{
+					// Codex can draw a pair of rules around the input after the first turn.
+					// Only the closing rule directly above the footer ends the draft.
+					if (index > 0 && footer > index + 1
+						&& !screen.Rows[index - 1].IsWrapped && IsRule(screen.Rows[index - 1].Text)
+						&& !screen.Rows[footer - 1].IsWrapped && IsRule(screen.Rows[footer - 1].Text))
+					{
+						return (index, footer - 1);
+					}
 					return (index, footer);
 				}
 			}

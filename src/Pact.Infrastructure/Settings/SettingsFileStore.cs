@@ -411,22 +411,24 @@ public sealed class SettingsFileStore
 				"Codex session",
 				"codex",
 				"codex resume",
-				"pwsh"),
-			new AgentProfileRecord("pwsh", AgentKind.Pwsh, "pwsh terminal", "pwsh", null, "pwsh"),
+				OperatingSystem.IsLinux() ? "bash" : "pwsh"),
+			OperatingSystem.IsLinux()
+				? new AgentProfileRecord("bash", AgentKind.Custom, "Bash terminal", "/bin/bash", null, "bash")
+				: new AgentProfileRecord("pwsh", AgentKind.Pwsh, "pwsh terminal", "pwsh", null, "pwsh"),
 			new AgentProfileRecord(
 				"claude",
 				AgentKind.Claude,
 				"Claude session",
 				"claude",
 				"claude --resume",
-				"pwsh"),
+				OperatingSystem.IsLinux() ? "bash" : "pwsh"),
 			new AgentProfileRecord(
 				"agy",
 				AgentKind.Agy,
 				"Antigravity (agy)",
 				"agy",
 				"agy --continue",
-				"pwsh")
+				OperatingSystem.IsLinux() ? "bash" : "pwsh")
 		];
 
 	/// <summary>Builds the built-in reviewer profiles used to seed <c>review-profiles.json</c>.</summary>

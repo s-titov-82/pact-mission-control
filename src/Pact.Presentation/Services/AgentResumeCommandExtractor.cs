@@ -15,6 +15,11 @@ namespace Pact.Presentation.Services;
 /// </remarks>
 public static partial class AgentResumeCommandExtractor
 {
+	/// <summary>Preserves the configured executable and arguments for a live Codex thread.</summary>
+	public static string BindCodexThread(string? template, Guid threadId) =>
+		SetResumeCommandId(string.IsNullOrWhiteSpace(template) ? "codex resume" : template,
+			threadId.ToString("D"), AgentKind.Codex)!;
+
 	private static readonly Regex AnsiEscapeRegex = MyRegex();
 
 	// Bare control chars (e.g. 0x00-0x08, 0x0E-0x1F, 0x7F) can survive the ANSI

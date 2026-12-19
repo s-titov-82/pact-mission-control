@@ -1,14 +1,16 @@
 using Avalonia;
 using Avalonia.Controls;
-using Pact.App.Avalonia.Controllers;
 using Pact.App.Avalonia.Platform;
 using Pact.Presentation.Services;
 using Pact.Presentation.Services.Reviews;
-using Pact.Core.Sessions;
 using Pact.Presentation.ViewModels;
+using Pact.App.Avalonia.Controllers;
+using Pact.Core.Sessions;
 using System.ComponentModel;
+#if WINDOWS
 using System.Security.Cryptography;
 using System.Text;
+#endif
 
 namespace Pact.App.Avalonia.Views;
 
@@ -16,15 +18,19 @@ internal sealed partial class MainWindow
 {
 	private bool _hasTaskbarCompletionAttention;
 	private AttentionNotificationList? _notifications;
-	private string? _notificationGroup;
 	private SessionViewModel? _notificationViewedSession;
+#if WINDOWS
+	private string? _notificationGroup;
 	private bool _notificationHistoryChecked;
+#endif
 
-	private void WireWindowsNotifications(string profileRoot)
+	private void WireNotifications(string profileRoot)
 	{
 		var feed = EngineProbeController.ViewModel.Attention;
+#if WINDOWS
 		var group = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(profileRoot.ToUpperInvariant())))[..16];
 		_notificationGroup = group;
+#endif
 		_notifications = new AttentionNotificationList((item, preferences) =>
 		{
 			var reason = item.Indicator switch
@@ -33,8 +39,10 @@ internal sealed partial class MainWindow
 				TerminalTabIndicator.Failed => "Needs attention",
 				_ => "Unread update"
 			};
-			return new WindowsAttentionNotification(group, $"{item.OwnerName} · {item.Title}", reason, preferences,
-				() => RunUiEvent("open-notification", async () =>
+			var title = $"{item.OwnerName} · {item.Title}";
+			void Open()
+			{
+				RunUiEvent("open-notification", async () =>
 				{
 					if (!feed.Owns(item))
 					{
@@ -46,18 +54,25 @@ internal sealed partial class MainWindow
 					}
 					Activate();
 					await OpenAttentionTargetAsync(item);
-				}), ReportWindowsNotificationFailure, tag: WindowsAttentionNotification.GetTargetTag(item));
-		}, ReportWindowsNotificationFailure);
+				});
+			}
+#if WINDOWS
+			return new WindowsAttentionNotification(group, title, reason, preferences, Open, ReportNotificationFailure,
+				tag: WindowsAttentionNotification.GetTargetTag(item));
+#else
+			return new LinuxAttentionNotification(title, reason, preferences, Open, ReportNotificationFailure);
+#endif
+		}, ReportNotificationFailure);
 		void AppearanceChanged(object? sender, EventArgs args)
 		{
-			RefreshWindowsNotifications();
+			RefreshNotifications();
 		}
 
 		void FeedChanged(object? sender, PropertyChangedEventArgs args)
 		{
 			if (args.PropertyName == nameof(feed.Items))
 			{
-				RefreshWindowsNotifications();
+				RefreshNotifications();
 			}
 		}
 		feed.PropertyChanged += FeedChanged;
@@ -69,10 +84,10 @@ internal sealed partial class MainWindow
 		});
 	}
 
-	private void ReportWindowsNotificationFailure(Exception ex) =>
-		RunUiEvent("notification-failure", () => EngineProbeController.ReportUiFailureAsync("Windows notifications", ex));
+	private void ReportNotificationFailure(Exception ex) =>
+		RunUiEvent("notification-failure", () => EngineProbeController.ReportUiFailureAsync("Desktop notifications", ex));
 
-	private void RefreshWindowsNotifications(bool activated = false)
+	private void RefreshNotifications(bool activated = false)
 	{
 		if (_eventProducersDetached || _notifications is not { } notifications)
 		{
@@ -80,12 +95,13 @@ internal sealed partial class MainWindow
 		}
 
 		var viewedSession = EngineProbeController.PresentedSurface is PresentedSurface.Terminal { Loading: false } terminal
-			&& IsTerminalWindowVisible(IsVisible, WindowState) && WindowForegroundProbe.IsWindowForeground(this)
+			&& IsTerminalWindowVisible(IsVisible, WindowState) && IsPactForeground()
 			? terminal.Session
 			: null;
 		var openedSession = viewedSession is not null && !ReferenceEquals(_notificationViewedSession, viewedSession);
 		_notificationViewedSession = viewedSession;
 		notifications.Update(EngineProbeController.ViewModel.Attention.Items, App.CurrentAppearance, viewedSession);
+#if WINDOWS
 		if ((_notificationHistoryChecked && !openedSession && !activated)
 			|| _notificationGroup is not { } group || TryGetPlatformHandle()?.HandleDescriptor != "HWND")
 		{
@@ -100,8 +116,9 @@ internal sealed partial class MainWindow
 		}
 		catch (Exception ex)
 		{
-			ReportWindowsNotificationFailure(ex);
+			ReportNotificationFailure(ex);
 		}
+#endif
 	}
 
 	private async Task OpenAttentionTargetAsync(AttentionItem item)
@@ -138,7 +155,7 @@ internal sealed partial class MainWindow
 		{
 			PublishTerminalWindowFacts();
 			UpdateTerminalPresentationVisibility();
-			RefreshWindowsNotifications(activated: true);
+			RefreshNotifications(activated: true);
 			_hasTaskbarCompletionAttention = false;
 			UpdateTaskbarAttention();
 			// Coming back to the window is a good moment to re-read the change list.
@@ -158,7 +175,7 @@ internal sealed partial class MainWindow
 			{
 				PublishTerminalWindowFacts();
 				UpdateTerminalPresentationVisibility();
-				RefreshWindowsNotifications();
+				RefreshNotifications();
 			}
 		}
 
@@ -171,10 +188,16 @@ internal sealed partial class MainWindow
 		_eventDetachments.Add(() => EngineProbeController.RefreshWindowFacts = null);
 	}
 
+	// On XWayland moving focus into the embedded GTK terminal can deactivate
+	// the Avalonia top level while the user is still reading the same session.
+	private bool IsPactForeground() => WindowForegroundProbe.IsWindowForeground(this)
+		|| TerminalPane.WebViewControl.HasNativeInputFocus
+		|| BrowserPane.HasNativeInputFocus;
+
 	private void PublishTerminalWindowFacts()
 	{
 		var visible = IsTerminalWindowVisible(IsVisible, WindowState);
-		var active = WindowForegroundProbe.IsWindowForeground(this);
+		var active = IsPactForeground();
 		EngineProbeController.SetTerminalWindowFacts(visible, active, DateTimeOffset.UtcNow);
 		EngineProbeController.SetWebMonitorWindowFacts(visible, active);
 	}
@@ -188,7 +211,7 @@ internal sealed partial class MainWindow
 		_hasTaskbarCompletionAttention = TaskbarAttentionPolicy.ShouldSetCompletionAttention(
 			EngineProbeController.ViewModel.HasUnreadCompletions,
 			wasBusyLongEnough: true,
-			WindowForegroundProbe.IsWindowForeground(this));
+			IsPactForeground());
 		UpdateTaskbarAttention();
 	}
 
@@ -197,7 +220,7 @@ internal sealed partial class MainWindow
 		var shouldFlash = TaskbarAttentionPolicy.ShouldFlashTaskbar(
 			EngineProbeController.ViewModel.HasUnreadCompletions,
 			_hasTaskbarCompletionAttention,
-			WindowForegroundProbe.IsWindowForeground(this));
+			IsPactForeground());
 		if (shouldFlash)
 		{
 			_userAttention?.RequestAttention();

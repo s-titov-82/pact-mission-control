@@ -44,6 +44,10 @@ internal sealed class WindowsWebView2ProcessInfoReader : IWebView2ProcessInfoRea
 		ArgumentNullException.ThrowIfNull(webView);
 		cancellationToken.ThrowIfCancellationRequested();
 		EnsureUiThread();
+		if (OperatingSystem.IsLinux())
+		{
+			throw new InvalidOperationException("Per-tab process metrics are unavailable for WebKitGTK.");
+		}
 		if (webView.TryGetPlatformHandle() is not IWindowsWebView2PlatformHandle platformHandle)
 		{
 			throw new InvalidOperationException(

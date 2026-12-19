@@ -247,6 +247,10 @@ internal sealed class AvaloniaTerminalWebViewHost : ITerminalWebViewHost, IAsync
 		await Dispatcher.UIThread.InvokeAsync(() =>
 		{
 			_webView.Focus();
+			if (OperatingSystem.IsLinux())
+			{
+				GtkWebViewLayout.FocusTerminal(_webView);
+			}
 			_webView.InvokeScript("window.agentTerminal.focus();");
 		});
 	}

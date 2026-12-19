@@ -1,0 +1,53 @@
+name: Ubuntu preview
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        default: ""
+    outputs:
+      commit:
+        value: ${{ jobs.package.outputs.commit }}
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    outputs:
+      commit: ${{ steps.build.outputs.commit }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.sha }}
+          persist-credentials: false
+
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: "**/packages*.lock.json"
+
+      - name: Install packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends desktop-file-utils
+
+      - name: Build, test and verify Ubuntu packages
+        id: build
+        env:
+          REQUESTED_TAG: ${{ inputs.tag }}
+        run: bash tools/Publish-Ubuntu.sh "$REQUESTED_TAG"
+
+      - name: Upload Ubuntu preview
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: pact-mission-control-${{ steps.build.outputs.version }}-ubuntu-x64
+          path: artifacts/ubuntu/${{ steps.build.outputs.version }}/
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true

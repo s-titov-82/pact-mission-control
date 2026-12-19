@@ -52,7 +52,7 @@ public sealed class PowerShellCodexUsageApiClient : ICodexUsageApiClient
 		Process? process = null;
 		try
 		{
-			ProcessStartInfo startInfo = new("pwsh")
+			ProcessStartInfo startInfo = new(OperatingSystem.IsLinux() ? commandName : "pwsh")
 			{
 				CreateNoWindow = true,
 				RedirectStandardInput = true,
@@ -70,9 +70,17 @@ public sealed class PowerShellCodexUsageApiClient : ICodexUsageApiClient
 				startInfo.Environment["CODEX_HOME"] = nativeConfigDirectory;
 			}
 
-			startInfo.ArgumentList.Add("-NoLogo");
-			startInfo.ArgumentList.Add("-Command");
-			startInfo.ArgumentList.Add($"& '{commandName.Replace("'", "''", StringComparison.Ordinal)}' app-server --stdio");
+			if (OperatingSystem.IsLinux())
+			{
+				startInfo.ArgumentList.Add("app-server");
+				startInfo.ArgumentList.Add("--stdio");
+			}
+			else
+			{
+				startInfo.ArgumentList.Add("-NoLogo");
+				startInfo.ArgumentList.Add("-Command");
+				startInfo.ArgumentList.Add($"& '{commandName.Replace("'", "''", StringComparison.Ordinal)}' app-server --stdio");
+			}
 
 			process = Process.Start(startInfo)
 				?? throw new InvalidOperationException("Unable to start pwsh.");

@@ -34,8 +34,19 @@ internal static class AvaloniaWebViewEnvironment
 		ArgumentNullException.ThrowIfNull(webView);
 		ArgumentException.ThrowIfNullOrWhiteSpace(userDataFolder);
 
+		if (OperatingSystem.IsLinux() && profileName is null)
+		{
+			WebKitGtkBrowser.Configure(webView, Path.Combine(userDataFolder, "Browser"));
+			return;
+		}
+
 		webView.EnvironmentRequested += (_, args) =>
 		{
+			if (args is GtkWebViewEnvironmentRequestedEventArgs gtk)
+			{
+				gtk.EphemeralDataManager = true;
+				return;
+			}
 			if (args is not WindowsWebView2EnvironmentRequestedEventArgs windows)
 			{
 				return;

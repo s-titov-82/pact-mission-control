@@ -296,6 +296,14 @@ the system context or later prompts. With agent control enabled it says to read
 `PactCommonSkill.md` for Pact behavior or missing-tool questions. With control
 disabled it names only the common file. Neither file is read unconditionally.
 
+For Agy, Pact copies both published instructions into the session's existing
+`--add-dir` workspace. Its `AGENTS.md` points to those local copies. Revoking
+the session removes the copies along with its MCP configuration.
+
+When creating a Codex reviewer tab, Pact adds `--approve-for-me` unless the
+profile already supplies it. Codex routes permission requests through automatic
+review. This leaves saved commands and ordinary terminal profiles unchanged.
+
 The selected profile's command and account/model flags remain authoritative.
 Pact appends structured arguments only after choosing direct process launch or
 the PowerShell fallback. Direct arguments use Win32 quoting; the fallback uses

@@ -417,6 +417,24 @@ public sealed class AvaloniaWebPageHostContractTests
 	}
 
 	[AvaloniaTest]
+	public async Task MonitorEvaluationReadsPlainAndWrappedJson()
+	{
+		const string data = """
+			{"documentUrl":"https://example.test/builds","observation":{"activity":{"count":2,"value":null,"match":null},"revision":null}}
+			""";
+		foreach (var response in new[] { data, System.Text.Json.JsonSerializer.Serialize(data) })
+		{
+			await using AvaloniaWebPageHost host = new("tab", new NativeWebView(), new Grid(),
+				scriptInvoker: (_, _) => Task.FromResult<string?>(response));
+			var result = await host.EvaluateMonitorAsync(new WebMonitorDomQuery(
+				new WebMonitorExtractor(".running", WebMonitorValueSource.Count, null, null, null), null, false),
+				CancellationToken.None);
+			result.DocumentUrl.AbsoluteUri.ShouldBe("https://example.test/builds");
+			result.Observation!.Activity.ShouldBe(true);
+		}
+	}
+
+	[AvaloniaTest]
 	public async Task MonitorEvaluationChecksCancellationBeforeWebViewDispatch()
 	{
 		var host = CreateHost(new RecordingNativeWebViewVisibilityController());
@@ -484,7 +502,7 @@ public sealed class AvaloniaWebPageHostContractTests
 	[AvaloniaTest]
 	public async Task MonitorEvaluationDelegatesDirectlyToNativeWebView()
 	{
-		var host = CreateHost(new RecordingNativeWebViewVisibilityController());
+		var host = new AvaloniaWebPageHost("tab", new NativeWebView(), new Grid());
 		WebMonitorDomQuery query = new(
 			Activity: null,
 			Revision: null,

@@ -120,6 +120,25 @@ public sealed partial class ConversationTransfer : IDisposable
 		Directory.EnumerateFiles(Path.Combine(home, "sessions"), $"rollout-*-{id}.jsonl", SearchOption.AllDirectories)
 			.SingleOrDefault();
 
+	/// <summary>Returns the current CLI thread only if the terminal tree owns exactly one user thread.</summary>
+	public static Guid? TryFindCodexThread(AgentProfileRecord profile, int processId)
+	{
+		ArgumentNullException.ThrowIfNull(profile);
+		if (profile.Kind != AgentKind.Codex || !Supports(profile))
+		{
+			return null;
+		}
+		try
+		{
+			return LiveConversation.Find(AgentKind.Codex, ProfileHome(profile), processId);
+		}
+		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException
+			or System.Text.Json.JsonException)
+		{
+			return null;
+		}
+	}
+
 	private static string ProfileHome(AgentProfileRecord profile)
 	{
 		var user = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);

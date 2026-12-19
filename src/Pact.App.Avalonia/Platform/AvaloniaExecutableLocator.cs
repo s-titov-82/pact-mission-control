@@ -39,7 +39,7 @@ internal sealed class AvaloniaExecutableLocator : IExecutableLocator
 
 	private static string[] GetExtensions(string executableName)
 	{
-		if (Path.HasExtension(executableName))
+		if (!OperatingSystem.IsWindows() || Path.HasExtension(executableName))
 		{
 			return [string.Empty];
 		}

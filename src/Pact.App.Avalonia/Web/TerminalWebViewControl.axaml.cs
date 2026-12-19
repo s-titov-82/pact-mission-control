@@ -10,9 +10,18 @@ internal sealed partial class TerminalWebViewControl : UserControl, IAsyncDispos
 	{
 		InitializeComponent();
 		Host = new AvaloniaTerminalWebViewHost(TerminalWebView);
+		if (OperatingSystem.IsLinux())
+		{
+			GtkWebViewLayout.Attach(TerminalWebView);
+			GtkWebViewLayout.AttachTerminalFocus(TerminalWebView);
+			// Start observing before a terminal agent takes ownership on mouse release.
+			TerminalWebView.AdapterCreated += (_, _) => GtkClipboardChanges.TryConnect();
+		}
 	}
 
 	internal AvaloniaTerminalWebViewHost Host { get; }
+
+	internal bool HasNativeInputFocus => OperatingSystem.IsLinux() && GtkWebViewLayout.HasInputFocus(TerminalWebView);
 
 	internal void ConfigureEnvironment(string userDataFolder, string profileName) =>
 		AvaloniaWebViewEnvironment.Configure(TerminalWebView, userDataFolder, profileName);

@@ -51,8 +51,9 @@ one place.
   ROOT, supports exact custom URLs, and persists drag-and-drop tab ordering.
 - Monitors configured loaded web pages while they are hidden.
 
-PACT:> is Windows-only. The supported package is framework-dependent
-`win-x64`; there is no cross-platform product head.
+The supported Windows package is framework-dependent `win-x64`. The
+[Ubuntu x64 preview](docs/ubuntu-preview.md) ships separately as a Debian
+package and a portable archive. See the [Ubuntu release notes](docs/ubuntu-release-notes.md).
 
 ## Requirements
 

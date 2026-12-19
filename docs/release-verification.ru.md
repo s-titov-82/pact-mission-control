@@ -2,7 +2,8 @@
 
 [English](release-verification.md) | [Русский](release-verification.ru.md)
 
-Каждый релиз для Windows x64 содержит четыре файла:
+Для Ubuntu есть [отдельная инструкция по проверке](ubuntu-preview.md).
+Для Windows x64 публикуются четыре файла.
 
 - `pact-mission-control-<version>-win-x64.zip`;
 - `pact-mission-control-<version>-win-x64-setup.exe`;

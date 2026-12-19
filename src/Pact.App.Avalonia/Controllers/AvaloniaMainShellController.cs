@@ -697,7 +697,8 @@ internal sealed partial class AvaloniaMainShellController : INotifyPropertyChang
 				session.Record.Id,
 				out _,
 				out _);
-		Present(new PresentedSurface.Terminal(session, Loading: startsRuntime, FocusWhenLoaded: false));
+		// Hidden WebKitGTK views suspend the timers that emit the first stable snapshot.
+		Present(new PresentedSurface.Terminal(session, Loading: startsRuntime && !OperatingSystem.IsLinux(), FocusWhenLoaded: false));
 
 		await _runtimeCoordinator.ActivateSessionAsync(
 			session,
@@ -3326,6 +3327,12 @@ internal sealed partial class AvaloniaMainShellController : INotifyPropertyChang
 		BusyOverlayActionRequested?.Invoke(this, EventArgs.Empty);
 	private void OnAgentMouseReleased(object? sender, TerminalMouseReleased e)
 	{
+		// Agent-owned selections can still arrive through OSC 52 without polling.
+		if (!Clipboard.SupportsChangeSequence)
+		{
+			return;
+		}
+
 		var source = CaptureTerminalSelectionSource(e.SessionId);
 		if (source is null)
 		{

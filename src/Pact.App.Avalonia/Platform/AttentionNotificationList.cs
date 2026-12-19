@@ -3,10 +3,10 @@ using Pact.Presentation.ViewModels;
 
 namespace Pact.App.Avalonia.Platform;
 
-/// <summary>A Windows reminder that can outlive its on-screen banner in Notification Center.</summary>
+/// <summary>A desktop reminder that can outlive its on-screen banner.</summary>
 internal interface IAttentionReminder : IDisposable
 {
-	/// <summary>Whether the banner is still open or Windows retains it in Notification Center.</summary>
+	/// <summary>Whether the desktop still retains this notification.</summary>
 	bool IsOpen { get; }
 }
 

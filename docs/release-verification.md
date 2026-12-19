@@ -2,7 +2,8 @@
 
 [English](release-verification.md) | [Русский](release-verification.ru.md)
 
-Each Windows x64 release contains four files:
+For the Ubuntu preview use the [Ubuntu verification instructions](ubuntu-preview.md).
+The following four files belong to Windows x64.
 
 - `pact-mission-control-<version>-win-x64.zip`;
 - `pact-mission-control-<version>-win-x64-setup.exe`;

@@ -363,9 +363,10 @@ public sealed class AgentControlCompositionTests
 		fixture.Reviewer().ShouldNotBeNull();
 	}
 
-	[TestCase(AgentKind.Claude, "claude-personal --model claude-opus-5")]
-	[TestCase(AgentKind.Codex, "codex-personal --model gpt-5.4")]
-	public async Task ReviewerProfileCommandUsesTheSharedTerminalLaunchResolver(AgentKind kind, string commandLine)
+	[TestCase(AgentKind.Claude, "claude-personal --model claude-opus-5", "claude-personal --model claude-opus-5")]
+	[TestCase(AgentKind.Codex, "codex-personal --model gpt-5.4", "codex-personal --model gpt-5.4 --approve-for-me")]
+	[TestCase(AgentKind.Codex, "codex-pt --approve-for-me --model gpt-5", "codex-pt --approve-for-me --model gpt-5")]
+	public async Task ReviewerProfileCommandUsesTheSharedTerminalLaunchResolver(AgentKind kind, string commandLine, string expected)
 	{
 		List<(string Command, IReadOnlyList<string> Arguments)> resolvedCommands = [];
 		await using CompositionFixture fixture = new(
@@ -402,7 +403,7 @@ public sealed class AgentControlCompositionTests
 			call.Command.StartsWith(
 				commandLine,
 				StringComparison.Ordinal));
-		reviewerCommand.Command.ShouldBe(commandLine);
+		reviewerCommand.Command.ShouldBe(expected);
 		if (kind == AgentKind.Codex)
 		{
 			reviewerCommand.Arguments.ShouldContain("check_for_update_on_startup=false");
@@ -791,7 +792,14 @@ public sealed class AgentControlCompositionTests
 		first.Command.ShouldBe("agy");
 		var token = AgyToken(first.Directory);
 		var guidance = await File.ReadAllTextAsync(Path.Combine(first.Directory, "AGENTS.md"));
-		guidance.ShouldContain("PactMcpSkill.md");
+		foreach (var retained in new[] { fixture.Paths.PactMcpSkillPath, fixture.Paths.PactCommonSkillPath })
+		{
+			var copy = Path.Combine(first.Directory, Path.GetFileName(retained));
+			guidance.ShouldContain(copy);
+			guidance.ShouldNotContain(retained);
+			(await File.ReadAllTextAsync(copy)).ShouldBe(await File.ReadAllTextAsync(retained));
+			await File.WriteAllTextAsync(copy, "stale session copy");
+		}
 		guidance.ShouldNotContain(token);
 		(await fixture.PostInitializeAsync(token)).ShouldBe(HttpStatusCode.OK);
 		fixture.Host.RaiseScreenSnapshotReceived(session.Record.Id,
@@ -808,6 +816,11 @@ public sealed class AgentControlCompositionTests
 		launches.Last().ShouldBe(("agy --conversation f94ff02a-d8c8-458b-9360-9a8f5d886161", first.Directory));
 		var fresh = AgyToken(first.Directory);
 		fresh.ShouldNotBe(token);
+		foreach (var retained in new[] { fixture.Paths.PactMcpSkillPath, fixture.Paths.PactCommonSkillPath })
+		{
+			(await File.ReadAllTextAsync(Path.Combine(first.Directory, Path.GetFileName(retained))))
+				.ShouldBe(await File.ReadAllTextAsync(retained));
+		}
 		(await fixture.PostInitializeAsync(token)).ShouldBe(HttpStatusCode.Unauthorized);
 		(await fixture.PostInitializeAsync(fresh)).ShouldBe(HttpStatusCode.OK);
 		if (root)

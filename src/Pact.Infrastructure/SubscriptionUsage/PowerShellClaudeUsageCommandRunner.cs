@@ -59,7 +59,7 @@ public sealed class PowerShellClaudeUsageCommandRunner : IClaudeUsageCommandRunn
 
 		try
 		{
-			ProcessStartInfo startInfo = new("pwsh")
+			ProcessStartInfo startInfo = new(OperatingSystem.IsLinux() ? commandName : "pwsh")
 			{
 				CreateNoWindow = true,
 				RedirectStandardOutput = true,
@@ -73,9 +73,17 @@ public sealed class PowerShellClaudeUsageCommandRunner : IClaudeUsageCommandRunn
 				startInfo.Environment["CLAUDE_CONFIG_DIR"] = nativeConfigDirectory;
 			}
 
-			startInfo.ArgumentList.Add("-NoLogo");
-			startInfo.ArgumentList.Add("-Command");
-			startInfo.ArgumentList.Add($"& '{commandName.Replace("'", "''", StringComparison.Ordinal)}' -p /usage");
+			if (OperatingSystem.IsLinux())
+			{
+				startInfo.ArgumentList.Add("-p");
+				startInfo.ArgumentList.Add("/usage");
+			}
+			else
+			{
+				startInfo.ArgumentList.Add("-NoLogo");
+				startInfo.ArgumentList.Add("-Command");
+				startInfo.ArgumentList.Add($"& '{commandName.Replace("'", "''", StringComparison.Ordinal)}' -p /usage");
+			}
 
 			process = _processFactory.Start(startInfo);
 

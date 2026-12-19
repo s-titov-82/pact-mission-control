@@ -51,14 +51,62 @@ internal static partial class LiveConversation
 		{
 			yield break;
 		}
+		var writers = OperatingSystem.IsLinux() ? LinuxWriterLocks(processes) : null;
 		foreach (var path in Directory.EnumerateFiles(folder, "*.lock"))
 		{
 			if (Guid.TryParseExact(Path.GetFileNameWithoutExtension(path), "D", out var id)
-				&& HasWriter(path, processes))
+				&& (writers is null ? HasWriter(path, processes) : RealPath(path, 0) is { } target && writers.Contains(target)))
 			{
 				yield return id;
 			}
 		}
+	}
+
+	// Match /proc fd targets even when an ancestor of the profile is a symlink.
+	[LibraryImport("libc", EntryPoint = "realpath", StringMarshalling = StringMarshalling.Utf8)]
+	private static partial string? RealPath(string path, nint resolved);
+
+	// Both CLIs hold an exclusive flock for each live conversation. A stale
+	// lock file or a descriptor opened by a reader is not evidence of ownership.
+	private static HashSet<string> LinuxWriterLocks(HashSet<int> processes)
+	{
+		HashSet<string> locks = new(StringComparer.Ordinal);
+		foreach (var pid in processes)
+		{
+			var root = FormattableString.Invariant($"/proc/{pid}");
+			string[] descriptors;
+			try
+			{
+				descriptors = Directory.GetFiles(Path.Combine(root, "fd"));
+			}
+			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+			{
+				continue;
+			}
+			foreach (var descriptor in descriptors)
+			{
+				try
+				{
+					var target = new FileInfo(descriptor).LinkTarget;
+					if (target?.EndsWith(".lock", StringComparison.Ordinal) != true)
+					{
+						continue;
+					}
+					var info = Path.Combine(root, "fdinfo", Path.GetFileName(descriptor));
+					if (File.ReadLines(info).Any(line => line.StartsWith("lock:", StringComparison.Ordinal)
+						&& line.Contains(" WRITE ", StringComparison.Ordinal))
+						&& new FileInfo(descriptor).LinkTarget == target)
+					{
+						locks.Add(target);
+					}
+				}
+				catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+				{
+					// The descriptor may have closed during the scan.
+				}
+			}
+		}
+		return locks;
 	}
 
 	// With automatic approvals the CLI also holds a writer lock for its guardian.

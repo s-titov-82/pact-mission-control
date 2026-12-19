@@ -50,6 +50,9 @@ internal sealed partial class SelectionActionsPopover : UserControl
 		RecalculatePlacement(source, pane, anchor);
 		_requestCloseOnPopupClosed = true;
 		SelectionPopup.IsOpen = true;
+		// The first measure can precede realization of the target tree in a native popup.
+		global::Avalonia.Threading.Dispatcher.UIThread.Post(
+			RecalculatePlacementIfOpen, global::Avalonia.Threading.DispatcherPriority.Loaded);
 	}
 
 	internal bool TryReposition(Control source, Control pane, SelectionActionAnchor anchor)

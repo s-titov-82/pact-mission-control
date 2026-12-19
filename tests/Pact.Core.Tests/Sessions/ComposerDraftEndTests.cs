@@ -22,6 +22,29 @@ public sealed class ComposerDraftEndTests
 	}
 
 	[Test]
+	public void Codex_bottom_border_is_not_a_draft_after_a_turn()
+	{
+		var rule = new string('─', 112);
+		var screen = TerminalScreenSnapshot.FromRows(
+			[new("Worked for 5s", false, []), new(rule, false, []),
+				new("› Ask Codex to do anything", false, [new(2, 24)]), new(rule, false, []),
+				new("  GPT-6.1 Terra medium · ~ · Session", false, [])], 112, true);
+
+		AgentComposerInspector.Inspect(screen, "›", false, [])!.IsEmpty.ShouldBe(true);
+		CodexScreenProfile.Instance.FindDraftEnd(screen).ShouldBe(new TerminalCellPosition(3, 3));
+	}
+
+	[Test]
+	public void Codex_keeps_a_rule_inside_a_multiline_draft()
+	{
+		var screen = Codex(new TerminalScreenRow(Rule, false, []), new("› ", false, []),
+			new(Rule, false, []), new(Rule, false, []));
+
+		AgentComposerInspector.Inspect(screen, "›", false, [])!.DraftCharacterCount.ShouldBe(Rule.Length);
+		CodexScreenProfile.Instance.FindDraftEnd(screen).ShouldBe(new TerminalCellPosition(Rule.Length + 1, 4));
+	}
+
+	[Test]
 	public void A_draft_is_clicked_one_cell_after_its_last_character()
 	{
 		var screen = Codex(new TerminalScreenRow("› review this", false, []));

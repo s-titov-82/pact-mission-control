@@ -57,6 +57,10 @@ public sealed class TerminalCommandResolver
 		}
 
 		var trimmedCommandLine = commandLine.Trim();
+		if (OperatingSystem.IsLinux())
+		{
+			return trimmedCommandLine;
+		}
 		if (!TrySplitCommandLine(trimmedCommandLine, out var executable, out var arguments)
 			|| !ShouldResolveExecutable(executable))
 		{
@@ -95,6 +99,12 @@ public sealed class TerminalCommandResolver
 
 		ValidateArguments(appendedArguments);
 		var trimmedCommandLine = commandLine.Trim();
+		if (OperatingSystem.IsLinux())
+		{
+			// Only the profile is shell syntax. Injected arguments must remain literal.
+			return trimmedCommandLine + " " + string.Join(' ', appendedArguments.Select(
+				value => "'" + value.Replace("'", "'\\''", StringComparison.Ordinal) + "'"));
+		}
 		if (!TrySplitCommandLine(trimmedCommandLine, out var executable, out var arguments))
 		{
 			return $"{trimmedCommandLine} {RenderWin32Arguments(appendedArguments)}";

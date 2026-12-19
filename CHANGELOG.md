@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-19
+
+### Added
+
+- Try Pact on **Ubuntu x64** with a Debian package or portable archive.
+  The desktop preview includes Bash terminals, WebKitGTK tabs, desktop
+  notifications and conversation transfer between Codex and Antigravity.
+
+### Changed
+
+- Codex sessions using Pact's built-in MCP server now approve its tools
+  automatically for that session. Other MCP servers keep their own policies.
+- Agy receives copies of Pact skills inside its session directory so it can
+  read them without an extra folder permission prompt.
+
 ## [0.4.0] - 2026-12-18
 
 ### Added

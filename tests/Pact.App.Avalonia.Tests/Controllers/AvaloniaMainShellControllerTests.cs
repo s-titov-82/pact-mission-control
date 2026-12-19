@@ -3893,6 +3893,22 @@ public sealed class AvaloniaMainShellControllerTests
 	}
 
 	[Test]
+	public async Task Agent_mouse_release_skips_native_copy_when_the_host_cannot_track_clipboard_changes()
+	{
+		await using ControllerFixture fixture = new();
+		await fixture.Controller.InitializeAsync(new Uri("file:///terminal.html"), CancellationToken.None);
+		fixture.Clipboard.SupportsChangeSequence = false;
+		fixture.Clipboard.NextRead = Task.FromResult("unrelated clipboard text");
+
+		fixture.Host.RaiseAgentMouseReleased(
+			new TerminalMouseReleased("session-1", new TerminalSelectionAnchor(120, 80, 3)));
+		fixture.Clipboard.ChangeSequence++;
+		await WaitForEventTasksAsync(fixture);
+
+		fixture.Controller.IsSelectionActionsOpen.ShouldBeFalse();
+	}
+
+	[Test]
 	public async Task Agent_mouse_release_without_a_clipboard_change_opens_nothing()
 	{
 		await using ControllerFixture fixture = new();
@@ -5228,6 +5244,7 @@ public sealed class AvaloniaMainShellControllerTests
 		public Task<string> NextRead { get; set; } = Task.FromResult(string.Empty);
 		public bool NextWriteResult { get; set; } = true;
 		public string? WrittenText { get; private set; }
+		public bool SupportsChangeSequence { get; set; } = true;
 		public uint ChangeSequence { get; set; }
 		public Task<string> GetTextAsync() => NextRead;
 		public Task<bool> TrySetTextAsync(string text)

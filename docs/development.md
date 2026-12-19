@@ -148,13 +148,12 @@ pwsh -NoProfile -File tests/powershell/PactSbom.Tests.ps1 -ModulePath tools/Pact
 Maintainers publish from an existing `vMAJOR.MINOR.PATCH` tag:
 
 1. Update the single `VersionPrefix` in `Directory.Build.props`, update
-   `CHANGELOG.md`, and run the full build, test, repository-validation, native,
+   `CHANGELOG.md` and [Ubuntu notes](ubuntu-release-notes.md), and run the full build, test, repository-validation, native,
    and packaging gates above. The `CHANGELOG.md` entry is the release body:
    `tools/Get-PactReleaseNotes.ps1` reads that version's section and the
    workflow publishes it verbatim, adding the download, verification, and
-   comparison links. A missing or empty section fails the release before
-   anything is built, so the release never falls back to a generated commit
-   list.
+   comparison links. A missing or empty section blocks publication.
+   The workflow adds the Ubuntu notes for that tag as a separate section.
 2. Create and push a tag whose version exactly matches `VersionPrefix`. Pushing
    the tag starts `.github/workflows/release.yml`; a manual workflow dispatch
    accepts the same existing tag and does not create one.
@@ -164,8 +163,15 @@ Maintainers publish from an existing `vMAJOR.MINOR.PATCH` tag:
    only one is an error.
 4. Verify that the workflow publishes Setup, the portable ZIP, standalone SPDX
    manifest, and `SHA256SUMS.txt`, creates provenance/SBOM attestations, and
-   creates the GitHub release for the existing tag with the changelog entry as
-   its body.
+   creates the GitHub release for the existing tag. Also check the Ubuntu
+   `.deb`, `.tar.gz`, versioned `.md` and `SHA256SUMS-ubuntu.txt`.
+
+CI and Release both call `.github/workflows/ubuntu.yml`. On Ubuntu x64 with
+the .NET 10 SDK, `desktop-file-utils` and `dpkg-dev` installed, run
+`bash tools/Publish-Ubuntu.sh` from the checkout to reproduce the Linux tests,
+publish and package checks. The output is under `artifacts/ubuntu/<version>`.
+The release job checks both builds use the same commit, verifies the Ubuntu
+files and attests their provenance before creating one GitHub release.
 
 The exact manual installer matrix is in
 [`docs/manual-tests/installer-smoke.md`](manual-tests/installer-smoke.md). Its

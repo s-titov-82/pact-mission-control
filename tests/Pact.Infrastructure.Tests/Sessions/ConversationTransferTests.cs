@@ -215,7 +215,7 @@ public sealed class ConversationTransferTests
 	}
 
 	[Test]
-	[Platform("Win")]
+	[Platform("Win,Linux")]
 	public void Live_codex_distinguishes_the_user_thread_from_its_approval_reviewer()
 	{
 		var folder = Directory.CreateTempSubdirectory();
@@ -225,14 +225,20 @@ public sealed class ConversationTransferTests
 			var sessions = folder.CreateSubdirectory("sessions");
 			var user = Guid.NewGuid();
 			var reviewer = Guid.NewGuid();
-			using var first = File.Open(Path.Combine(locks.FullName, $"{user}.lock"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.ReadWrite);
-			using var second = File.Open(Path.Combine(locks.FullName, $"{reviewer}.lock"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.ReadWrite);
+			var sharing = OperatingSystem.IsLinux() ? FileShare.None : FileShare.ReadWrite;
+			using var first = File.Open(Path.Combine(locks.FullName, $"{user}.lock"), FileMode.CreateNew, FileAccess.ReadWrite, sharing);
+			using var second = File.Open(Path.Combine(locks.FullName, $"{reviewer}.lock"), FileMode.CreateNew, FileAccess.ReadWrite, sharing);
 			File.WriteAllText(Path.Combine(sessions.FullName, $"rollout-test-{user}.jsonl"),
 				"""{"type":"session_meta","payload":{"source":"cli","thread_source":"user"}}""");
 			File.WriteAllText(Path.Combine(sessions.FullName, $"rollout-test-{reviewer}.jsonl"),
 				"""{"type":"session_meta","payload":{"source":{"subagent":"review"},"thread_source":"guardian_review"}}""");
 
 			LiveConversation.Find(AgentKind.Codex, folder.FullName, Environment.ProcessId).ShouldBe(user);
+			if (OperatingSystem.IsLinux())
+			{
+				var alias = Directory.CreateSymbolicLink(Path.Combine(folder.FullName, "alias"), folder.FullName);
+				LiveConversation.Find(AgentKind.Codex, alias.FullName, Environment.ProcessId).ShouldBe(user);
+			}
 		}
 		finally
 		{

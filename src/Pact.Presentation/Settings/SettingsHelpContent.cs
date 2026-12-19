@@ -37,7 +37,7 @@ public static class SettingsHelpContent
 
 		In Terminal theme, choose a Windows Terminal profile to preview its font and colors. You can edit both before saving.
 
-		In Notifications, choose whether Windows shows banners, which sound plays, and how long banners remain on screen. Test notification previews your choices.
+		In Notifications, choose whether to show desktop banners and request a sound and duration. Your desktop may override these choices. Test notification previews your choices.
 
 		In PACT Dev Tools, show or hide the selected tab's diagnostic details and enable external process metrics to sample CPU and memory usage. Save section applies your edits.
 		""";

@@ -336,7 +336,7 @@ public sealed class SettingsFileStoreTests
 		profiles.Single(profile => profile.Id == "codex").ResumeCommandTemplate.ShouldBe("codex resume");
 		profiles.Single(profile => profile.Id == "claude").ResumeCommandTemplate.ShouldBe("claude --resume");
 		profiles.Single(profile => profile.Id == "agy").ShouldBe(
-			new AgentProfileRecord("agy", AgentKind.Agy, "Antigravity (agy)", "agy", "agy --continue", "pwsh"));
+			new AgentProfileRecord("agy", AgentKind.Agy, "Antigravity (agy)", "agy", "agy --continue", OperatingSystem.IsLinux() ? "bash" : "pwsh"));
 	}
 
 	[Test]

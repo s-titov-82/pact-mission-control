@@ -149,9 +149,21 @@ public sealed partial class CodexScreenProfile : AgentScreenProfileBase
 		// A long editable queue can place its header well above the transcript search window.
 		const int maxQueueCharacters = 16_384;
 		var queueScope = screen.Length <= maxQueueCharacters ? screen : screen[^maxQueueCharacters..];
+		var field = ApprovalFieldRx().Match(queueScope);
+		if (field.Success)
+		{
+			return field.Groups["descr"].Value.TrimEnd();
+		}
 		var queued = QueuedQuestionRx().Match(queueScope);
 		return queued.Success ? queued.Groups["descr"].Value : null;
 	}
+
+	// Codex's MCP consent form has no bullet or Question header. Only a live
+	// submit/cancel footer distinguishes the form from an earlier transcript.
+	[GeneratedRegex(@"^[ \t]*Field \d+/\d+[ \t]*\r?\n\s*(?<descr>[^\r\n]+)"
+		+ @"(?:\r?\n[^\r\n]*){1,32}\r?\n[ \t]*enter to submit\s+esc to cancel\s*\z",
+		RegexOptions.IgnoreCase | RegexOptions.Multiline | RegexOptions.NonBacktracking)]
+	private static partial Regex ApprovalFieldRx();
 
 	// Async questions can remain collapsed above the composer while Codex is working.
 	// Match the live queue and its answer hint next to the composer. The working line can

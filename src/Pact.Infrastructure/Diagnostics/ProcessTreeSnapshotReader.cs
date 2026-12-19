@@ -6,15 +6,15 @@ using Pact.Core.Platform;
 
 namespace Pact.Infrastructure.Diagnostics;
 
-/// <summary>Reads process-tree resource counters from the Windows process snapshot.</summary>
+/// <summary>Reads process-tree resource counters from the local process snapshot.</summary>
 public sealed class ProcessTreeSnapshotReader : IProcessTreeSnapshotReader
 {
 	private readonly IProcessSnapshotSource _source;
 	private readonly TimeProvider _timeProvider;
 
-	/// <summary>Creates a reader backed by the Windows Tool Help process snapshot.</summary>
+	/// <summary>Uses procfs on Linux and Tool Help on Windows.</summary>
 	public ProcessTreeSnapshotReader()
-		: this(new WindowsProcessSnapshotSource(), TimeProvider.System)
+		: this(OperatingSystem.IsLinux() ? new LinuxProcessSnapshotSource() : new WindowsProcessSnapshotSource(), TimeProvider.System)
 	{
 	}
 
@@ -86,6 +86,64 @@ internal interface IProcessSnapshotSource
 	ProcessSnapshotEntry ReadMetrics(ProcessSnapshotEntry entry);
 }
 
+internal static class LocalProcessMetrics
+{
+	internal static ProcessSnapshotEntry Read(ProcessSnapshotEntry entry)
+	{
+		try
+		{
+			using var process = Process.GetProcessById(entry.ProcessId);
+			return new(
+				process.Id,
+				entry.ParentProcessId,
+				process.WorkingSet64,
+				process.TotalProcessorTime);
+		}
+		catch (Exception exception) when (exception is ArgumentException
+			or InvalidOperationException
+			or NotSupportedException
+			or Win32Exception)
+		{
+			return new(
+				entry.ProcessId,
+				entry.ParentProcessId,
+				null,
+				null);
+		}
+	}
+}
+
+internal sealed class LinuxProcessSnapshotSource : IProcessSnapshotSource
+{
+	public IReadOnlyList<ProcessSnapshotEntry> ReadAll()
+	{
+		List<ProcessSnapshotEntry> entries = [];
+		foreach (var directory in Directory.EnumerateDirectories("/proc"))
+		{
+			if (!int.TryParse(Path.GetFileName(directory), out var pid))
+			{
+				continue;
+			}
+			try
+			{
+				var parent = File.ReadLines(Path.Combine(directory, "status"))
+					.FirstOrDefault(line => line.StartsWith("PPid:", StringComparison.Ordinal));
+				if (parent is not null && int.TryParse(parent.AsSpan(5).Trim(), out var parentId))
+				{
+					entries.Add(new(pid, parentId, null, null));
+				}
+			}
+			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+			{
+				// Exited or hidden by procfs permissions.
+			}
+		}
+		return entries;
+	}
+
+	public ProcessSnapshotEntry ReadMetrics(ProcessSnapshotEntry entry) => LocalProcessMetrics.Read(entry);
+}
+
 internal sealed partial class WindowsProcessSnapshotSource : IProcessSnapshotSource
 {
 	private const uint SnapshotProcesses = 0x00000002;
@@ -128,29 +186,7 @@ internal sealed partial class WindowsProcessSnapshotSource : IProcessSnapshotSou
 		return entries;
 	}
 
-	public ProcessSnapshotEntry ReadMetrics(ProcessSnapshotEntry entry)
-	{
-		try
-		{
-			using var process = Process.GetProcessById(entry.ProcessId);
-			return new(
-				process.Id,
-				entry.ParentProcessId,
-				process.WorkingSet64,
-				process.TotalProcessorTime);
-		}
-		catch (Exception exception) when (exception is ArgumentException
-			or InvalidOperationException
-			or NotSupportedException
-			or Win32Exception)
-		{
-			return new(
-				entry.ProcessId,
-				entry.ParentProcessId,
-				null,
-				null);
-		}
-	}
+	public ProcessSnapshotEntry ReadMetrics(ProcessSnapshotEntry entry) => LocalProcessMetrics.Read(entry);
 
 	[LibraryImport("kernel32.dll", SetLastError = true)]
 	private static partial SafeFileHandle CreateToolhelp32Snapshot(uint flags, uint processId);

@@ -18,6 +18,8 @@ internal sealed partial class BrowserPaneView : Grid
 		Factory = new AvaloniaWebPageHostFactory(BrowserHost);
 	}
 	public IWebPageHostFactory Factory { get; }
+	internal bool HasNativeInputFocus => OperatingSystem.IsLinux()
+		&& BrowserHost.Children.OfType<NativeWebView>().Any(GtkWebViewLayout.HasInputFocus);
 	public WebPageViewModel? Page
 	{
 		get => DataContext as WebPageViewModel;

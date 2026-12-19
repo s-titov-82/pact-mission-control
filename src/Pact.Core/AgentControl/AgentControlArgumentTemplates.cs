@@ -43,7 +43,9 @@ public static class AgentControlArgumentTemplates
 			"-c",
 			"mcp_servers.pact.url={endpointUrl}",
 			"-c",
-			"mcp_servers.pact.bearer_token_env_var={tokenEnvVar}"
+			"mcp_servers.pact.bearer_token_env_var={tokenEnvVar}",
+			"-c",
+			"mcp_servers.pact.default_tools_approval_mode=approve"
 		],
 		_ => null
 	};

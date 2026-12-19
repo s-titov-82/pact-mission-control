@@ -98,8 +98,11 @@ internal sealed partial class MainWindow : Window, IDisposable
 			webViewEnvironment.BrowserProfileName);
 		BrowserPane.ConfigureDiagnosticSink(
 			WebViewDiagnosticLog.CreateSink(appPaths.LogsDirectory));
-		TerminalPane.ConfigureProfileHousekeeping(webViewHousekeeping);
-		BrowserPane.ConfigureProfileHousekeeping(webViewHousekeeping);
+		if (OperatingSystem.IsWindows())
+		{
+			TerminalPane.ConfigureProfileHousekeeping(webViewHousekeeping);
+			BrowserPane.ConfigureProfileHousekeeping(webViewHousekeeping);
+		}
 		TerminalPane.WebViewControl.ConfigureLifecycle(eventTasks, uiTaskDispatcher);
 		BrowserPane.ConfigureLifecycle(eventTasks, uiTaskDispatcher);
 		EngineProbeController = factory.Create(
@@ -126,7 +129,7 @@ internal sealed partial class MainWindow : Window, IDisposable
 		UpdateExternalProcessMetrics();
 		ApplyWindowLayout(_windowLayoutStore.Load());
 		_userAttention = new AvaloniaUserAttention(this);
-		WireWindowsNotifications(appPaths.RootDirectory);
+		WireNotifications(appPaths.RootDirectory);
 		WireAttentionEvents();
 		DataContext = EngineProbeController.ViewModel;
 		ProjectTree.DataContext = EngineProbeController.ViewModel;
@@ -1561,7 +1564,7 @@ internal sealed partial class MainWindow : Window, IDisposable
 		BrowserPane.IsVisible = visibility.Browser;
 		EmptyPane.IsVisible = visibility.Empty;
 		UpdateTerminalPresentationVisibility();
-		RefreshWindowsNotifications();
+		RefreshNotifications();
 	}
 
 	private void UpdateTerminalPresentationVisibility() =>
@@ -1570,7 +1573,7 @@ internal sealed partial class MainWindow : Window, IDisposable
 			() => TerminalPane.WebViewControl.Host.SetPresentationVisibleAsync(
 				TerminalPane.IsVisible
 				&& IsTerminalWindowVisible(IsVisible, WindowState)
-				&& WindowForegroundProbe.IsWindowForeground(this)));
+				&& IsPactForeground()));
 
 	private async Task ShowBusyOverlayAsync(string message, string? actionLabel)
 	{
