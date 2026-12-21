@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Text.RegularExpressions;
 using Pact.Core.Agents;
 using Pact.Core.Platform;
 using Pact.Core.Presentation;
@@ -18,7 +19,7 @@ namespace Pact.Presentation.Services;
 /// rather than letting two run concurrently and leave the wrong terminal showing. Switching
 /// never stops a background session's process.
 /// </remarks>
-public sealed class SessionRuntimeCoordinator : IDisposable
+public sealed partial class SessionRuntimeCoordinator : IDisposable
 {
 	private static readonly TimeSpan DefaultStartupSettleDelay = TimeSpan.FromMilliseconds(600);
 	private static readonly TimeSpan DefaultScenarioSubmitSettleDelay = TimeSpan.FromMilliseconds(250);
@@ -1236,6 +1237,11 @@ public sealed class SessionRuntimeCoordinator : IDisposable
 		return $"\u001b[<0;{at}M\u001b[<0;{at}m\u001b[<2;{at}M\u001b[<2;{at}m";
 	}
 
+	// xterm sends focus, device attributes and mode reports over the same channel as keys.
+	// Only complete reports are exempt, so a batch containing a key still counts as user input.
+	[GeneratedRegex(@"\A(?:\x1b\[(?:[IO]|[?>]\d+(?:;\d+)*c|\??\d+;[0-4]\$y))+\z", RegexOptions.NonBacktracking)]
+	private static partial Regex TerminalReportsRx();
+
 	/// <summary>
 	/// Writes raw input to a session, applying the agent-specific rewrites that depend on its
 	/// profile and current win32-input-mode state.
@@ -1259,7 +1265,10 @@ public sealed class SessionRuntimeCoordinator : IDisposable
 			() =>
 			{
 				// Counted in its turn: a key that waited behind a delivery's Enter is seen as typed after it.
-				runtime.NoteKeyboardInput();
+				if (!input.StartsWith('\u001b') || !TerminalReportsRx().IsMatch(input))
+				{
+					runtime.NoteKeyboardInput();
+				}
 				return controller.WriteInputAsync(runtime.RewriteTypedInput(input));
 			},
 			CancellationToken.None).ConfigureAwait(false);

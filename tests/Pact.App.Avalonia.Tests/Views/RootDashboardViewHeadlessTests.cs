@@ -14,12 +14,53 @@ using Pact.Core.Projects;
 using Pact.Core.Sessions;
 using Pact.Core.Web;
 using Pact.Core.Web.Monitoring;
+using Pact.Presentation.Services;
 using Pact.Presentation.ViewModels;
 
 namespace Pact.App.Avalonia.Tests.Views;
 
 public sealed class RootDashboardViewHeadlessTests
 {
+	[AvaloniaTest]
+	public void Dashboard_exchanges_spinner_and_background_wait_icon_on_the_live_card()
+	{
+		var now = DateTimeOffset.UtcNow;
+		WorkspaceViewModel project = new(new ProjectRecord("one", "Project", "C:/one", now, now, null), _ => true);
+		SessionViewModel session = new(new SessionRecord("agent", AgentKind.Agy, "Agy", "C:/one",
+			"agy", null, SessionStatus.Running, now, now));
+		project.Sessions.Add(session);
+		TerminalTabStatusCoordinator statuses = new(action => action());
+		statuses.RegisterSession(session);
+		using RootDashboardViewModel dashboard = new([project], new UnusedReader(), _ => true, a => a(), TimeProvider.System);
+		RootDashboardView view = new() { DataContext = dashboard };
+		Window window = new() { Content = view, Width = 600, Height = 500 };
+		FluentTheme theme = new();
+		Application.Current!.Styles.Add(theme);
+		try
+		{
+			window.Show();
+			Dispatcher.UIThread.RunJobs();
+			window.UpdateLayout();
+			var button = view.GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("dashboard-agent"));
+			var wait = button.GetVisualDescendants().OfType<PathIcon>().Single(icon => icon.Name == "SessionBackgroundWaitIndicator");
+			var spinner = button.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Classes.Contains("dashboard-indicator"));
+			const string prompt = "────────────────────\n>\n────────────────────\n";
+			statuses.OnScreenSnapshot("agent", prompt + "● Agent(review)", now);
+			Dispatcher.UIThread.RunJobs();
+			wait.IsVisible.ShouldBeTrue();
+			spinner.IsVisible.ShouldBeFalse();
+			statuses.OnScreenSnapshot("agent", prompt + "esc to cancel", now.AddSeconds(1));
+			Dispatcher.UIThread.RunJobs();
+			wait.IsVisible.ShouldBeFalse();
+			spinner.IsVisible.ShouldBeTrue();
+		}
+		finally
+		{
+			window.Close();
+			Application.Current.Styles.Remove(theme);
+		}
+	}
+
 	[AvaloniaTest]
 	public void Double_click_arms_removal_without_confirming_it()
 	{

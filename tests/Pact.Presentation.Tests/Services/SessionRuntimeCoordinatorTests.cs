@@ -528,6 +528,38 @@ public sealed partial class SessionRuntimeCoordinatorTests
 	}
 
 	[Test]
+	public async Task Reviewer_accepts_trust_after_xterm_replies_to_Agy_startup_queries()
+	{
+		var (coordinator, backend, controller) = await CreateAttachedSessionAsync(kind: AgentKind.Agy);
+		await using var _ = controller;
+		string[] replies = ["\u001b[?1;2c", "\u001b[O", "\u001b[?2026;0$y", "\u001b[?2027;0$y", "\u001b[I"];
+		foreach (var reply in replies)
+		{
+			await coordinator.WriteInputAsync("session-1", reply, (_, _) => throw new InvalidOperationException());
+		}
+		var facts = new FakeFacts { Screen = Question(AgentScreenProfileBase.ReviewerTrustPromptDescription) };
+		coordinator.SessionFacts = facts;
+		backend.InputWritten = _ => facts.Screen = Idle();
+		var result = await coordinator.WaitForReviewerReadyAsync("session-1", TestContext.CurrentContext.CancellationToken);
+		result.IsReady.ShouldBeTrue();
+		backend.InputWrites.ShouldBe([.. replies, PlainEnter]);
+	}
+
+	[TestCase("\u001b[B")]
+	[TestCase("\u001b[?1;2cx")]
+	[TestCase("x")]
+	public async Task User_input_still_blocks_reviewer_confirmation(string input)
+	{
+		var (coordinator, backend, controller) = await CreateAttachedSessionAsync(kind: AgentKind.Agy);
+		await using var _ = controller;
+		await coordinator.WriteInputAsync("session-1", input, (_, _) => throw new InvalidOperationException());
+		coordinator.SessionFacts = new FakeFacts { Screen = Question(AgentScreenProfileBase.ReviewerTrustPromptDescription) };
+		var result = await coordinator.WaitForReviewerReadyAsync("session-1", TestContext.CurrentContext.CancellationToken);
+		result.IsReady.ShouldBeFalse();
+		backend.InputWrites.ShouldBe([input]);
+	}
+
+	[Test]
 	public async Task Readiness_answers_the_trust_dialog_once_and_then_proceeds()
 	{
 		var (coordinator, backend, controller) = await CreateAttachedSessionAsync();

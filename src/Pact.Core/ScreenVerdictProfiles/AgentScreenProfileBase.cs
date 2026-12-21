@@ -30,7 +30,7 @@ namespace Pact.Core.ScreenVerdictProfiles
 		/// <see cref="TerminalScreenVerdictState.Unknown"/>, because scrollback shows history rather
 		/// than the agent's current state.
 		/// </summary>
-		protected abstract string[] ScrollMarkers { get; }
+		protected virtual string[] ScrollMarkers => [];
 
 		/// <summary>
 		/// Markers for the session-picker or resume screen, where the agent waits on the user
@@ -44,7 +44,7 @@ namespace Pact.Core.ScreenVerdictProfiles
 		protected abstract string TrustRequestMarker { get; }
 
 		/// <summary>Recognizes a right-pointing selection cursor in the prefix of a known menu option.</summary>
-		private protected static bool IsMenuCursor(ReadOnlySpan<char> prefix)
+		internal static bool IsMenuCursor(ReadOnlySpan<char> prefix)
 		{
 			// Terminals may preserve the Unicode text/emoji presentation selector.
 			if (prefix.Length == 2 && prefix[1] is '\uFE0E' or '\uFE0F')
@@ -133,11 +133,12 @@ namespace Pact.Core.ScreenVerdictProfiles
 				workText = TerminalScreenSnapshot.FromRows(screen.Rows[..prompt], screen.Columns, screen.Stable).Text + "\n" + screen.Rows[prompt].Text.TrimStart()[0];
 			}
 			var verdict = Classify(workText, currentComposer: prompt >= 0);
-			if (AgentComposerInspector.HasCurrentSelection(screen, markers))
+			if (prompt < 0 && AgentComposerInspector.HasCurrentSelection(screen, markers))
 			{
 				return verdict with
 				{
 					State = TerminalScreenVerdictState.InputRequested,
+					IsWaitingForBackground = false,
 					Description = verdict.State == TerminalScreenVerdictState.InputRequested ? verdict.Description : "Awaiting selection",
 					PromptIsEmpty = null,
 					PromptEvidence = null
@@ -154,11 +155,11 @@ namespace Pact.Core.ScreenVerdictProfiles
 				{
 					var statusText = screen.Rows[status].Text.Trim();
 					var spinner = statusText.Length > 0 && "•*✢✳✶✻✽".Contains(statusText[0], StringComparison.Ordinal);
-					var hint = statusText.Contains("esc to interrupt", StringComparison.OrdinalIgnoreCase)
-						|| screen.Rows.Skip(end + 1).Any(row => row.Text.Contains("esc to interrupt", StringComparison.OrdinalIgnoreCase));
+					var hint = TerminalHints.Interrupt().IsMatch(statusText)
+						|| screen.Rows.Skip(end + 1).Any(row => TerminalHints.Interrupt().IsMatch(row.Text));
 					if (spinner && hint)
 					{
-						verdict = verdict with { State = TerminalScreenVerdictState.Busy, Description = statusText };
+						verdict = verdict with { State = TerminalScreenVerdictState.Busy, Description = statusText, IsWaitingForBackground = false };
 					}
 				}
 			}
@@ -190,7 +191,8 @@ namespace Pact.Core.ScreenVerdictProfiles
 		{
 			ArgumentNullException.ThrowIfNull(screen);
 
-			if (ScrollMarkers.Length > 0 && ScrollMarkers.Any(marker => screen.Contains(marker, StringComparison.Ordinal)))
+			if (TerminalHints.Scrollback().IsMatch(screen)
+				|| ScrollMarkers.Any(marker => screen.Contains(marker, StringComparison.OrdinalIgnoreCase)))
 			{
 				return new(TerminalScreenVerdictState.Unknown, "Scrolled");
 			}
@@ -200,7 +202,7 @@ namespace Pact.Core.ScreenVerdictProfiles
 				return new(TerminalScreenVerdictState.InputRequested, trustRequest);
 			}
 
-			if (!currentComposer && ResumeSessionMarkers.Length > 0 && ResumeSessionMarkers.Any(marker => screen.Contains(marker, StringComparison.Ordinal)))
+			if (!currentComposer && ResumeSessionMarkers.Length > 0 && ResumeSessionMarkers.Any(marker => screen.Contains(marker, StringComparison.OrdinalIgnoreCase)))
 			{
 				return new(TerminalScreenVerdictState.InputRequested, "Resuming selector");
 			}
@@ -238,13 +240,13 @@ namespace Pact.Core.ScreenVerdictProfiles
 			}
 
 			var lastMessage = ExtractLastMessage(scope);
-			var (busyAt, busyDescr) = LastMatchIndex(scope, WorkingRegex);
+			var work = WorkingRegex.Match(scope);
 			var (inputRequestAt, inputRequestDescr) = FindInputRequest(scope);
 			var (workedForAt, workedForDescr) = LastMatchIndex(scope, WorkedForRegex);
 			var (interruptedAt, interruptedDescr) = LastMatchIndex(scope, InterruptedRegex);
 			var (doneAt, doneDescr) = workedForAt > interruptedAt ? (workedForAt, workedForDescr) : (interruptedAt, interruptedDescr);
 
-			if (busyAt < 0 && doneAt < 0 && inputRequestAt < 0)
+			if (!work.Success && doneAt < 0 && inputRequestAt < 0)
 			{
 				var completion = promptAt >= 0
 					? DescribeCompletedReply(screen, screen.Length - window.Length + promptAt)
@@ -257,8 +259,11 @@ namespace Pact.Core.ScreenVerdictProfiles
 					promptEvidence);
 			}
 
-			return busyAt > doneAt && busyAt > inputRequestAt
-				? new(TerminalScreenVerdictState.Busy, busyDescr, lastMessage, promptIsEmpty, promptEvidence)
+			return work.Success && work.Index > doneAt && work.Index > inputRequestAt
+				? new(TerminalScreenVerdictState.Busy, work.Groups["descr"].Value, lastMessage, promptIsEmpty, promptEvidence)
+				{
+					IsWaitingForBackground = work.Groups["background"].Success
+				}
 				: inputRequestAt > doneAt
 				? new(TerminalScreenVerdictState.InputRequested, inputRequestDescr, lastMessage, promptIsEmpty, promptEvidence)
 				: new(

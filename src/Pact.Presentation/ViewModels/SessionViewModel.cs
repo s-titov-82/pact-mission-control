@@ -111,6 +111,9 @@ public sealed class SessionViewModel : INotifyPropertyChanged
 	public bool ShowPausedIndicator =>
 		Indicator == TerminalTabIndicator.Paused || IsManuallyPaused;
 
+	/// <summary>Show the hourglass instead of the spinner while only background work remains.</summary>
+	public bool IsWaitingForBackground { get; private set; }
+
 	/// <summary>Latest accepted classifier text displayed below the terminal title.</summary>
 	public string StatusDescription { get; private set; } = string.Empty;
 
@@ -134,8 +137,15 @@ public sealed class SessionViewModel : INotifyPropertyChanged
 		TerminalTabIndicator indicator,
 		DateTimeOffset? activityStartedAt,
 		string statusDescription,
-		bool hasReviewTurnUnread = false)
+		bool hasReviewTurnUnread = false,
+		bool isWaitingForBackground = false)
 	{
+		if (IsWaitingForBackground != isWaitingForBackground)
+		{
+			IsWaitingForBackground = isWaitingForBackground;
+			OnPropertyChanged(nameof(IsWaitingForBackground));
+		}
+
 		if (StatusDescription != statusDescription)
 		{
 			StatusDescription = statusDescription;

@@ -570,6 +570,35 @@ public sealed class ProjectTreeRowActionsHeadlessTests
 	}
 
 	[AvaloniaTest]
+	public void Background_wait_replaces_the_spinner_in_project_and_root_rows()
+	{
+		foreach (var root in new[] { false, true })
+		{
+			ProjectTreeView view = new();
+			var session = new SessionViewModel(CreateSession().Record with { Kind = AgentKind.Agy }, isRootItem: root);
+			TerminalTabStatusCoordinator statuses = new(action => action());
+			statuses.RegisterSession(session);
+			var row = root ? BuildRootRow(view, session) : BuildRow(view, session);
+			var hourglass = row.GetSelfAndVisualDescendants().OfType<PathIcon>()
+				.Single(icon => icon.Name == "SessionBackgroundWaitIndicator");
+			var spinner = row.GetSelfAndVisualDescendants().OfType<TextBlock>()
+				.Single(text => text.Name == "SessionPrimaryIndicator");
+			const string prompt = "────────────────────\n>\n────────────────────\n";
+			var now = DateTimeOffset.UtcNow;
+			statuses.OnScreenSnapshot(session.Record.Id, prompt + "● Agent(review)", now);
+			Dispatcher.UIThread.RunJobs();
+			hourglass.IsVisible.ShouldBeTrue();
+			ToolTip.GetTip(hourglass).ShouldBe("Waiting for 1 subagent");
+			spinner.IsVisible.ShouldBeFalse();
+			statuses.OnScreenSnapshot(session.Record.Id, prompt + "esc to cancel", now.AddSeconds(1));
+			Dispatcher.UIThread.RunJobs();
+			hourglass.IsVisible.ShouldBeFalse();
+			spinner.IsVisible.ShouldBeTrue();
+			spinner.Classes.ShouldContain("busy");
+		}
+	}
+
+	[AvaloniaTest]
 	public void BusySpinnerAdvancesFramesWithoutXamlAnimation()
 	{
 		ProjectTreeView view = new();

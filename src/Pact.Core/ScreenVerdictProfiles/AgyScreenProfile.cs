@@ -1,9 +1,10 @@
+using System.Text.RegularExpressions;
 using Pact.Core.Sessions;
 
 namespace Pact.Core.ScreenVerdictProfiles;
 
 /// <summary>Recognizes the bordered Antigravity prompt and its interactive menus.</summary>
-internal sealed class AgyScreenProfile : IAgentScreenProfile
+internal sealed partial class AgyScreenProfile : IAgentScreenProfile
 {
 	internal static readonly AgyScreenProfile Instance = new();
 
@@ -22,7 +23,7 @@ internal sealed class AgyScreenProfile : IAgentScreenProfile
 	{
 		ArgumentNullException.ThrowIfNull(screen);
 		var (prompt, end) = AgentComposerInspector.FindFrame(screen, ">", bordered: true);
-		if (prompt < 0 && screen.Text.Contains("Do you trust the contents of this project?", StringComparison.Ordinal))
+		if (prompt < 0 && TrustQuestionRx().IsMatch(screen.Text))
 		{
 			// Only the reviewer startup gate may confirm a complete affirmative selection.
 			var description = HasSelectedTrust(screen.Text)
@@ -31,7 +32,7 @@ internal sealed class AgyScreenProfile : IAgentScreenProfile
 		}
 
 		// Inspect only the current controls, never a draft or quoted conversation text.
-		if (AgentComposerInspector.HasCurrentSelection(screen, ">"))
+		if (prompt < 0 && AgentComposerInspector.HasCurrentSelection(screen, ">›❯"))
 		{
 			return new(TerminalScreenVerdictState.InputRequested, "Awaiting selection");
 		}
@@ -44,6 +45,7 @@ internal sealed class AgyScreenProfile : IAgentScreenProfile
 		}
 		var footer = end + 1;
 		var subagents = 0;
+		var tasks = 0;
 		if (prompt >= 0)
 		{
 			// Agy keeps a separate panel below the composer while background agents
@@ -57,30 +59,50 @@ internal sealed class AgyScreenProfile : IAgentScreenProfile
 				}
 				if (AgentComposerInspector.IsRule(row.Text))
 				{
-					if (subagents > 0)
+					if (footer > last)
 					{
 						footer = index + 1;
 					}
 					break;
 				}
 				var text = row.Text.AsSpan().TrimStart();
-				if (text.Length > 1 && text[0] is '●' or '•' or '⏺' && text[1..].TrimStart().StartsWith("Agent(", StringComparison.Ordinal))
+				if (text.Length < 2 || text[0] is not ('●' or '•' or '⏺'))
+				{
+					continue;
+				}
+				var item = text[1..].TrimStart();
+				if (item.StartsWith("Agent(", StringComparison.OrdinalIgnoreCase))
 				{
 					// Until the closing rule arrives, the whole tail belongs to the panel.
 					footer = last + 1;
 					subagents++;
+				}
+				else if (!item.IsEmpty && item[0] == '[')
+				{
+					var command = row.Text;
+					while (index < last && screen.Rows[index + 1].IsWrapped)
+					{
+						command += screen.Rows[++index].Text;
+					}
+					if (BackgroundCommandRx().IsMatch(command))
+					{
+						footer = last + 1;
+						if (command.AsSpan().TrimEnd().EndsWith(" running", StringComparison.OrdinalIgnoreCase))
+						{
+							tasks++;
+						}
+					}
 				}
 			}
 		}
 		for (var index = Math.Max(footer, last - 2); index <= last; index++)
 		{
 			var text = screen.Rows[index].Text;
-			if (text.Contains("Navigate · enter Confirm", StringComparison.OrdinalIgnoreCase))
+			if (NavigationRx().IsMatch(text))
 			{
 				return new(TerminalScreenVerdictState.InputRequested, "Awaiting selection");
 			}
-			busy |= text.Contains("esc to interrupt", StringComparison.OrdinalIgnoreCase)
-				|| text.Contains("esc to cancel", StringComparison.OrdinalIgnoreCase);
+			busy |= TerminalHints.Interrupt().IsMatch(text) || TerminalHints.Cancel().IsMatch(text);
 		}
 		if (!busy && prompt < 0)
 		{
@@ -94,11 +116,16 @@ internal sealed class AgyScreenProfile : IAgentScreenProfile
 		{
 			evidence = evidence with { ContentIsReliable = true };
 		}
-		if (!busy && subagents > 0)
+		if (!busy && subagents + tasks > 0)
 		{
-			return new(TerminalScreenVerdictState.Busy,
-				subagents == 1 ? "Waiting for 1 subagent" : $"Waiting for {subagents} subagents",
-				PromptIsEmpty: evidence?.IsEmpty, PromptEvidence: evidence);
+			var agentsText = subagents == 1 ? "1 subagent" : $"{subagents} subagents";
+			var tasksText = tasks == 1 ? "1 background task" : $"{tasks} background tasks";
+			var waiting = tasks == 0 ? agentsText : subagents == 0 ? tasksText : $"{agentsText} and {tasksText}";
+			return new(TerminalScreenVerdictState.Busy, $"Waiting for {waiting}",
+				PromptIsEmpty: evidence?.IsEmpty, PromptEvidence: evidence)
+			{
+				IsWaitingForBackground = true
+			};
 		}
 		return new(busy ? TerminalScreenVerdictState.Busy : TerminalScreenVerdictState.Done,
 			busy && prompt >= 0 ? ReadAction(screen, prompt) : string.Empty,
@@ -116,7 +143,7 @@ internal sealed class AgyScreenProfile : IAgentScreenProfile
 		}
 		row--;
 		var action = PreviousLine();
-		if (action.StartsWith("└ Tip:", StringComparison.Ordinal))
+		if (action.StartsWith("└ Tip:", StringComparison.OrdinalIgnoreCase))
 		{
 			action = PreviousLine();
 		}
@@ -149,14 +176,24 @@ internal sealed class AgyScreenProfile : IAgentScreenProfile
 		}
 	}
 
-	private static bool HasSelectedTrust(string text)
-	{
-		const string dialog = "Do you trust the contents of this project? " +
-			"Antigravity CLI requires permission to read, edit, and execute files here. " +
-			"> Yes, I trust this folder No, exit ↑/↓ Navigate · enter Confirm";
-		return string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
-			.EndsWith(dialog, StringComparison.Ordinal);
-	}
+	[GeneratedRegex(@"^\s*[●•⏺]\s*\[(?:[01]?\d|2[0-3]):[0-5]\d:[0-5]\d\]\s+\S", TerminalHints.Options)]
+	private static partial Regex BackgroundCommandRx();
+
+	[GeneratedRegex(@"\bnavigate\b[^\r\n]{0,80}?(?:" + TerminalHints.Enter + @"(?:confirm|select)\b|tab[ \t]+(?:to[ \t]+)?amend\b)", TerminalHints.Options)]
+	private static partial Regex NavigationRx();
+
+	private const string TrustQuestion = @"Do\s+you\s+trust\s+the\s+contents\s+of\s+this\s+project\?";
+
+	[GeneratedRegex(TrustQuestion, TerminalHints.Options)]
+	private static partial Regex TrustQuestionRx();
+
+	[GeneratedRegex(TrustQuestion + @"\s+Antigravity\s+CLI\s+(?:requires|needs)\s+permission\s+to\s+read,\s+edit,?\s+and\s+(?:execute|run)\s+files\s+here\.?"
+		+ @"\s+(?<cursor>\S+)[ \t]+" + TerminalHints.TrustFolder + @"\s+" + TerminalHints.Exit + @"\s+↑/?↓\s+Navigate"
+		+ TerminalHints.Separator + TerminalHints.Enter + @"confirm\b", TerminalHints.MenuOptions)]
+	private static partial Regex TrustMenuRx();
+
+	private static bool HasSelectedTrust(string text) =>
+		AgentScreenProfileBase.IsMenuCursor(TrustMenuRx().Match(text).Groups["cursor"].ValueSpan);
 
 	/// <inheritdoc />
 	public TerminalCellPosition? FindDraftEnd(TerminalScreenSnapshot screen) =>

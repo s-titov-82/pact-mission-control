@@ -32,6 +32,7 @@ public sealed class TerminalTabStatusEngine
 	private bool? _stablePromptIsEmpty;
 	private TerminalPromptEvidence? _promptEvidence;
 	private TerminalTabIndicator _currentIndicator;
+	private bool _waitingForBackground;
 	private TerminalScreenVerdictState? _currentVerdictState;
 	private string _currentDescription = string.Empty;
 	private TerminalScreenVerdictState? _lastStableVerdictState;
@@ -446,7 +447,7 @@ public sealed class TerminalTabStatusEngine
 					EndActivity();
 					break;
 				case TerminalScreenVerdictState.Unknown
-					when !string.IsNullOrEmpty(verdict.Description):
+					when !_waitingForBackground && !string.IsNullOrEmpty(verdict.Description):
 					_currentDescription = verdict.Description;
 					break;
 			}
@@ -477,6 +478,7 @@ public sealed class TerminalTabStatusEngine
 		{
 			var previousDiagnostics = CreateDiagnosticsUnsafe();
 			var previousDescription = _currentDescription;
+			var wasWaiting = _waitingForBackground;
 			update();
 			LastEventKind = eventKind;
 			LastEventAt = occurredAt;
@@ -488,7 +490,7 @@ public sealed class TerminalTabStatusEngine
 
 			var next = CalculateIndicator();
 			var reviewTurnUnread = HasReviewTurnUnreadUnsafe;
-			if (next != _currentIndicator || _currentDescription != previousDescription
+			if (next != _currentIndicator || _currentDescription != previousDescription || wasWaiting != _waitingForBackground
 				|| reviewTurnUnread != previousDiagnostics.HasReviewTurnUnread)
 			{
 				_currentIndicator = next;
@@ -497,7 +499,8 @@ public sealed class TerminalTabStatusEngine
 					_activityStartedAt,
 					_currentDescription)
 				{
-					HasReviewTurnUnread = reviewTurnUnread
+					HasReviewTurnUnread = reviewTurnUnread,
+					IsWaitingForBackground = next == TerminalTabIndicator.Busy && _waitingForBackground
 				};
 			}
 
@@ -548,8 +551,10 @@ public sealed class TerminalTabStatusEngine
 
 	private void ApplyVerdict(TerminalScreenVerdict verdict)
 	{
-		if (verdict.State != _currentVerdictState)
+		var waiting = verdict.State == TerminalScreenVerdictState.Busy && verdict.IsWaitingForBackground;
+		if (verdict.State != _currentVerdictState || waiting != _waitingForBackground)
 		{
+			_waitingForBackground = waiting;
 			_currentVerdictState = verdict.State;
 			_currentDescription = verdict.Description;
 		}
@@ -576,14 +581,28 @@ public sealed class TerminalTabStatusEngine
 			return;
 		}
 
+		if (restart)
+		{
+			ClearBackgroundWait();
+		}
 		_activityInProgress = true;
 		_activityIsResumeReplay = resumeReplay;
 		_activityStartedAt = occurredAt;
 		_activityEpoch++;
 	}
 
+	private void ClearBackgroundWait()
+	{
+		if (_waitingForBackground)
+		{
+			_waitingForBackground = false;
+			_currentDescription = string.Empty;
+		}
+	}
+
 	private void EndActivity()
 	{
+		ClearBackgroundWait();
 		_activityInProgress = false;
 		_activityIsResumeReplay = false;
 		_activityWasSubmitted = false;

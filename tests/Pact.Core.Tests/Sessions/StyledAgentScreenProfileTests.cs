@@ -157,6 +157,86 @@ public sealed class StyledAgentScreenProfileTests
 		verdict.PromptIsEmpty.ShouldBe(true);
 	}
 
+	[TestCase("• risk is low")]
+	[TestCase("use default | fallback")]
+	[TestCase("| priority | high |")]
+	[TestCase("effort default|none")]
+	public void Codex_draft_text_cannot_supply_a_missing_footer(string draft)
+	{
+		ArgumentNullException.ThrowIfNull(draft);
+		TerminalScreenRow first = new("› ", false, []);
+		TerminalScreenRow next = new(draft, false, []);
+		var cropped = TerminalScreenSnapshot.FromRows([first, next], 80, true);
+		var full = TerminalScreenSnapshot.FromRows([first, next, new("GPT-6.1-Sol medium · main", false, [])], 80, true);
+		var profile = CodexScreenProfile.Instance;
+		profile.Classify(cropped).PromptIsEmpty.ShouldBeNull();
+		profile.FindDraftEnd(cropped).ShouldBeNull();
+		profile.Classify(full).PromptIsEmpty.ShouldBe(false);
+		profile.FindDraftEnd(full).ShouldBe(new TerminalCellPosition(draft.Length + 1, 2));
+	}
+
+	[TestCase(AgentKind.Codex, "›")]
+	[TestCase(AgentKind.Agy, ">")]
+	[TestCase(AgentKind.Claude, "❯")]
+	public void A_numbered_draft_is_not_a_permission_menu(AgentKind kind, string glyph)
+	{
+		foreach (var draft in new[] { "1) fix build", "1.5s timeout", "1)foo" })
+		{
+			var screen = TerminalScreenSnapshot.FromRows([
+				new("2. old text", false, []), new("Worked for 3s", false, []), new(Rule, false, []),
+				new($"{glyph} {draft}", false, []), new(Rule, false, []),
+				new(kind == AgentKind.Codex ? "GPT-6 high · main" : "esc to cancel", false, [])
+			], 80, true);
+			var verdict = AgentScreenProfileSelector.ForKind(kind).Classify(screen);
+			verdict.State.ShouldNotBe(TerminalScreenVerdictState.InputRequested);
+			verdict.PromptIsEmpty.ShouldBe(false);
+		}
+	}
+
+	[Test]
+	public void Claude_selection_overrides_background_wait_and_code_is_not_a_selection_hint()
+	{
+		var profile = ClaudeScreenProfile.Instance;
+		var screen = TerminalScreenSnapshot.FromRows([
+			new("✻ Cooked for 3s · 2 shells still running", false, []), new("Allow this command?", false, []),
+			new("❯ 1. Yes", false, []), new("  2. No", false, []), new("Press enter to confirm · esc to cancel", false, [])
+		], 80, true);
+		var question = profile.Classify(screen);
+		question.State.ShouldBe(TerminalScreenVerdictState.InputRequested);
+		question.Description.ShouldBe("Awaiting selection");
+		profile.Classify("✻ Worked for 1s\nreturn select(items);\n❯ ").State.ShouldBe(TerminalScreenVerdictState.Done);
+	}
+
+	[Test]
+	public void Claude_trust_ignores_status_text_after_the_controls()
+	{
+		var verdict = ClaudeScreenProfile.Instance.Classify(
+			"Quick safety check:\n  No, exit\n❯ Yes, I trust this folder\nEnter confirm • Esc cancel · more");
+		verdict.State.ShouldBe(TerminalScreenVerdictState.InputRequested);
+		verdict.Description.ShouldBe(AgentScreenProfileBase.ReviewerTrustPromptDescription);
+	}
+
+	[Test]
+	public void Codex_recognizes_footer_variations_without_counting_them_as_draft_text()
+	{
+		var screen = TerminalScreenSnapshot.FromRows([
+			new("Worked  for 120s • 3:25 PM", false, []), new("› ", false, []),
+			new("GPT-6.2-Sol   medium • ~/project | main", false, [])
+		], 80, true);
+		var verdict = CodexScreenProfile.Instance.Classify(screen);
+		verdict.State.ShouldBe(TerminalScreenVerdictState.Done);
+		verdict.PromptIsEmpty.ShouldBe(true);
+	}
+
+	[TestCase(AgentKind.Codex)]
+	[TestCase(AgentKind.Claude)]
+	public void Scrollback_hint_tolerates_key_and_spacing_changes(AgentKind kind)
+	{
+		var verdict = AgentScreenProfileSelector.ForKind(kind).Classify("Working (3s)\nJump to the bottom (Ctrl - End)");
+		verdict.State.ShouldBe(TerminalScreenVerdictState.Unknown);
+		verdict.Description.ShouldBe("Scrolled");
+	}
+
 	[Test]
 	public void Codex_start_screen_with_an_empty_composer_is_done()
 	{
@@ -205,8 +285,16 @@ public sealed class StyledAgentScreenProfileTests
 	[TestCase(true, "Quit", "enter continue and create sandbox · esc quit", AgentScreenProfileBase.TrustPromptDescription)]
 	[TestCase(true, "Quit", "enter continue · esc quit", AgentScreenProfileBase.TrustPromptDescription)]
 	[TestCase(false, "Quit", "enter continue · esc quit", "Folder access selection")]
+	[TestCase(true, "Quit", "enter continue · esc quit\n · ^c quit · more", AgentScreenProfileBase.ReviewerTrustPromptDescription)]
 	[TestCase(true, "Keep current directory", "enter continue · esc cancel", "Folder access selection")]
 	[TestCase(true, "Back to Agent Command Center", "enter continue · esc back", AgentScreenProfileBase.ReviewerTrustPromptDescription)]
+	[TestCase(true, "Back to Agent Command Center", "enter continue · esc back · ^c quit", AgentScreenProfileBase.ReviewerTrustPromptDescription)]
+	[TestCase(true, "Back to Agent Command Center", "Enter to continue • Esc to go back | Ctrl+C quit", AgentScreenProfileBase.ReviewerTrustPromptDescription)]
+	[TestCase(true, "Back to Agent Command Center", "Enter continue · Esc back\n · F1 Help", AgentScreenProfileBase.ReviewerTrustPromptDescription)]
+	[TestCase(true, "Back to Agent Command Center", "enter continue · esc cancel · ^c quit", "Folder access selection")]
+	[TestCase(false, "Back to Agent Command Center", "enter continue · esc back · ^c quit", "Folder access selection")]
+	[TestCase(true, "Back to Agent Command Center", "enter continue · esc back · ^c quit · more", AgentScreenProfileBase.ReviewerTrustPromptDescription)]
+	[TestCase(true, "Back to Agent Command Center", "enter continue · esc back\ncustom status\nsecond line", AgentScreenProfileBase.ReviewerTrustPromptDescription)]
 	[TestCase(false, "Back to Agent Command Center", "enter continue · esc back", "Folder access selection")]
 	[TestCase(true, "Quit", "enter continue · esc quit", AgentScreenProfileBase.TrustPromptDescription, "▶")]
 	[TestCase(false, "Quit", "enter continue · esc quit", "Folder access selection", "➜")]
@@ -245,6 +333,23 @@ public sealed class StyledAgentScreenProfileTests
 
 		verdict.State.ShouldBe(TerminalScreenVerdictState.InputRequested);
 		verdict.Description.ShouldBe("Folder access selection");
+	}
+
+	[Test]
+	public void Claude_trust_retains_the_selected_option_when_keyboard_hints_change()
+	{
+		var verdict = ClaudeScreenProfile.Instance.Classify(
+			"Quick safety check: Is this your project?\n No, exit\n› Yes, I trust this folder\nEnter confirm • Esc cancel · F1 help");
+		verdict.Description.ShouldBe(AgentScreenProfileBase.ReviewerTrustPromptDescription);
+	}
+
+	[Test]
+	public void Codex_approval_supports_changed_spacing_and_new_shortcuts()
+	{
+		var verdict = CodexScreenProfile.Instance.Classify(
+			"Field 2 of 12\nAllow this MCP tool?\n 1. Allow\n 2. Deny\nEnter submit • Escape cancel | F1 Help");
+		verdict.State.ShouldBe(TerminalScreenVerdictState.InputRequested);
+		verdict.Description.ShouldBe("Allow this MCP tool?");
 	}
 
 	[Test]

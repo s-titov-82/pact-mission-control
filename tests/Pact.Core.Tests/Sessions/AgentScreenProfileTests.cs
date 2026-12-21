@@ -18,6 +18,9 @@ public sealed class AgentScreenProfileTests
 	[TestCase("✻ Baked for 11m 22s · 2 shells still running", "2 shells still running")]
 	[TestCase("Sautéed for 12s · Waiting for 1 background agent", "Waiting for 1 background agent")]
 	[TestCase("Beboppin'… (2m 10s)", "Beboppin'")]
+	[TestCase("Beboppin’… (2m 10s)", "Beboppin’")]
+	[TestCase("Worked for 3s · Waiting for 12 background tasks", "Waiting for 12 background tasks")]
+	[TestCase("Worked for 3s · 12 shells still running", "12 shells still running")]
 	[TestCase("Restructuring build (CPM/slnx/props)… (1m 12s)", "Restructuring build (CPM/slnx/props)")]
 	[TestCase("✻ Делаю GitLab v2… (1m 48s · ↓ 3.4k tokens · thinking with medium effort)", "Делаю GitLab v2")]
 	public void Claude_busy_screen_is_busy(string marker, string descr)

@@ -10,6 +10,77 @@ public sealed class TerminalTabStatusCoordinatorTests
 	private static readonly DateTimeOffset T0 = new(2026, 7, 18, 10, 0, 0, TimeSpan.Zero);
 
 	[Test]
+	public void Background_wait_keeps_delivery_busy_until_the_last_task_finishes()
+	{
+		TerminalTabStatusCoordinator coordinator = new(action => action());
+		var session = CreateSession(kind: AgentKind.Agy);
+		coordinator.RegisterSession(session);
+		const string prompt = "────────────────────\n>\n────────────────────\n";
+		const string panel = "● [16:11:34] dotnet build running\n────────────────────\n";
+		coordinator.OnScreenSnapshot("session-1", prompt + panel, T0);
+		session.Indicator.ShouldBe(TerminalTabIndicator.Busy);
+		session.IsWaitingForBackground.ShouldBeTrue();
+		coordinator.TryGetScreenState("session-1", out var waiting).ShouldBeTrue();
+		waiting.IsBusy.ShouldBeTrue();
+		coordinator.OnScreenSnapshot("session-1", prompt + panel + "esc to cancel", T0.AddSeconds(1));
+		session.IsWaitingForBackground.ShouldBeFalse();
+		session.StatusDescription.ShouldBeEmpty();
+		session.Indicator.ShouldBe(TerminalTabIndicator.Busy);
+		coordinator.OnScreenSnapshot("session-1", prompt + panel, T0.AddSeconds(2));
+		session.IsWaitingForBackground.ShouldBeTrue();
+		coordinator.TryGetScreenState("session-1", out var again).ShouldBeTrue();
+		again.ActivityEpoch.ShouldBe(waiting.ActivityEpoch);
+		session.BusySince.ShouldBe(T0);
+		coordinator.OnScreenSnapshot("session-1", prompt, T0.AddSeconds(3));
+		session.IsWaitingForBackground.ShouldBeFalse();
+		session.Indicator.ShouldBe(TerminalTabIndicator.Unread);
+	}
+
+	[Test]
+	public void Claude_wait_survives_scrollback_then_yields_to_foreground_work_and_completion()
+	{
+		TerminalTabStatusCoordinator coordinator = new(action => action());
+		var session = CreateSession(kind: AgentKind.Claude);
+		coordinator.RegisterSession(session);
+		coordinator.OnScreenSnapshot("session-1", "✻ Cooked for 3s · 2 shells still running", T0);
+		coordinator.OnScreenSnapshot("session-1", "Jump to bottom (ctrl+End)", T0.AddSeconds(1));
+		session.IsWaitingForBackground.ShouldBeTrue();
+		session.StatusDescription.ShouldBe("2 shells still running");
+		coordinator.OnScreenSnapshot("session-1", TerminalScreenSnapshot.FromRows([
+			new("✻ Running… (esc to interrupt)", false, []), new("────────────────────", false, []),
+			new("❯ ", false, []), new("────────────────────", false, [])
+		], 80, true), T0.AddSeconds(2));
+		session.Indicator.ShouldBe(TerminalTabIndicator.Busy);
+		session.IsWaitingForBackground.ShouldBeFalse();
+		coordinator.OnScreenSnapshot("session-1", "✻ Worked for 5s", T0.AddSeconds(3));
+		session.Indicator.ShouldBe(TerminalTabIndicator.Unread);
+	}
+
+	[Test]
+	public void Claude_background_wait_ends_when_a_question_or_new_submission_arrives()
+	{
+		TerminalTabStatusCoordinator coordinator = new(action => action());
+		var session = CreateSession(kind: AgentKind.Claude);
+		coordinator.RegisterSession(session);
+		const string work = "✻ Cooked for 3s · 2 shells still running";
+		coordinator.OnScreenSnapshot("session-1", work, T0);
+		session.IsWaitingForBackground.ShouldBeTrue();
+		coordinator.OnScreenSnapshot("session-1", TerminalScreenSnapshot.FromRows([
+			new(work, false, []), new("Allow this command?", false, []), new("❯ 1. Yes", false, []),
+			new("  2. No", false, []), new("Press enter to confirm · esc to cancel", false, [])
+		], 80, true), T0.AddSeconds(1));
+		session.StatusDescription.ShouldBe("Awaiting selection");
+		session.IsWaitingForBackground.ShouldBeFalse();
+		session.Indicator.ShouldBe(TerminalTabIndicator.InputRequested);
+		coordinator.OnScreenSnapshot("session-1", work, T0.AddSeconds(2));
+		session.IsWaitingForBackground.ShouldBeTrue();
+		coordinator.OnUserInput("session-1", "\r", T0.AddSeconds(3));
+		session.IsWaitingForBackground.ShouldBeFalse();
+		session.StatusDescription.ShouldBeEmpty();
+		session.Indicator.ShouldBe(TerminalTabIndicator.Busy);
+	}
+
+	[Test]
 	public void Styled_composer_evidence_reaches_engine_without_finishing_activity()
 	{
 		TerminalTabStatusCoordinator coordinator = new(action => action());

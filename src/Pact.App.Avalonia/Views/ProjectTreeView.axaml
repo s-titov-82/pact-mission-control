@@ -6,7 +6,6 @@
              x:CompileBindings="False">
   <UserControl.Resources>
     <local:TerminalTabIndicatorGlyphConverter x:Key="TerminalTabIndicatorGlyphConverter" />
-    <local:TerminalTabIndicatorVisibleConverter x:Key="TerminalTabIndicatorVisibleConverter" />
     <local:TerminalTabIndicatorEqualsConverter x:Key="TerminalTabIndicatorEqualsConverter" />
     <local:AgentTabLogoConverter x:Key="AgentTabLogoConverter" />
     <local:WebTabFaviconConverter x:Key="WebTabFaviconConverter" />
@@ -126,7 +125,11 @@
                              Classes.paused="{Binding Indicator, Converter={StaticResource TerminalTabIndicatorEqualsConverter}, ConverterParameter=Paused}"
                              Classes.failed="{Binding Indicator, Converter={StaticResource TerminalTabIndicatorEqualsConverter}, ConverterParameter=Failed}"
                              Text="{Binding Indicator, Converter={StaticResource TerminalTabIndicatorGlyphConverter}}"
-                             IsVisible="{Binding Indicator, Converter={StaticResource TerminalTabIndicatorVisibleConverter}}" />
+                             IsVisible="{Binding !IsWaitingForBackground}" />
+                  <PathIcon x:Name="SessionBackgroundWaitIndicator" Width="12" Height="14"
+                            Data="{StaticResource AppBackgroundWaitIcon}" Foreground="{DynamicResource AppAccentBrush}"
+                            ToolTip.Tip="{Binding StatusDescription}" AutomationProperties.Name="{Binding StatusDescription}"
+                            IsVisible="{Binding IsWaitingForBackground}" />
                   <PathIcon x:Name="SessionPausedIndicator"
                             Width="12" Height="12" Margin="0,1,4,0"
                             Foreground="{StaticResource AppTextMutedBrush}"
@@ -435,7 +438,11 @@
                          Classes.paused="{Binding Indicator, Converter={StaticResource TerminalTabIndicatorEqualsConverter}, ConverterParameter=Paused}"
                          Classes.failed="{Binding Indicator, Converter={StaticResource TerminalTabIndicatorEqualsConverter}, ConverterParameter=Failed}"
                          Text="{Binding Indicator, Converter={StaticResource TerminalTabIndicatorGlyphConverter}}"
-                         IsVisible="{Binding Indicator, Converter={StaticResource TerminalTabIndicatorVisibleConverter}}" />
+                         IsVisible="{Binding !IsWaitingForBackground}" />
+              <PathIcon x:Name="SessionBackgroundWaitIndicator" Width="12" Height="14"
+                        Data="{StaticResource AppBackgroundWaitIcon}" Foreground="{DynamicResource AppAccentBrush}"
+                        ToolTip.Tip="{Binding StatusDescription}" AutomationProperties.Name="{Binding StatusDescription}"
+                        IsVisible="{Binding IsWaitingForBackground}" />
               <PathIcon x:Name="SessionPausedIndicator"
                         Width="12" Height="12" Margin="0,1,4,0"
                         Foreground="{StaticResource AppTextMutedBrush}"

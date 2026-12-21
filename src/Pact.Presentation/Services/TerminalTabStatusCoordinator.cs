@@ -304,7 +304,8 @@ public sealed class TerminalTabStatusCoordinator
 			args.Indicator,
 			args.ActivityStartedAt,
 			args.Description,
-			args.HasReviewTurnUnread);
+			args.HasReviewTurnUnread,
+			args.IsWaitingForBackground);
 	}
 
 	private void OnDiagnosticsChanged(
@@ -334,7 +335,8 @@ public sealed class TerminalTabStatusCoordinator
 		TerminalTabIndicator indicator,
 		DateTimeOffset? activityStartedAt,
 		string description,
-		bool hasReviewTurnUnread) => _dispatchToUi(() =>
+		bool hasReviewTurnUnread,
+		bool isWaitingForBackground = false) => _dispatchToUi(() =>
 												   {
 													   lock (_gate)
 													   {
@@ -349,7 +351,8 @@ public sealed class TerminalTabStatusCoordinator
 														   indicator,
 														   activityStartedAt,
 														   description,
-														   hasReviewTurnUnread);
+														   hasReviewTurnUnread,
+														   isWaitingForBackground);
 												   });
 
 	private void DispatchDiagnostics(

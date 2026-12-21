@@ -10,6 +10,47 @@ public sealed class AgyScreenProfileTests
 	private static readonly IAgentScreenProfile Profile = AgentScreenProfileSelector.ForKind(AgentKind.Agy);
 
 	[Test]
+	public void Background_commands_keep_an_idle_composer_busy_until_the_last_task_finishes()
+	{
+		const string build = "● [16:11:34] dotnet build src/MemoryNote.Android --no-restore -m:2 running";
+		var composer = $"{build}\n{Rule}\n>\n{Rule}\n";
+		var verdict = Profile.Classify($"{composer}{build}\n{Rule}");
+		verdict.State.ShouldBe(TerminalScreenVerdictState.Busy);
+		verdict.Description.ShouldBe("Waiting for 1 background task");
+		verdict.PromptIsEmpty.ShouldBe(true);
+		Profile.Classify($"{composer}{build}\n• [16:11:35] make test Running\n{Rule}")
+			.Description.ShouldBe("Waiting for 2 background tasks");
+		Profile.Classify($"{composer}{build}\n● Agent(review)\n{Rule}")
+			.Description.ShouldBe("Waiting for 1 subagent and 1 background task");
+		Profile.Classify($"{composer}● [16:11:34] dotnet build completed\n{Rule}")
+			.State.ShouldBe(TerminalScreenVerdictState.Done);
+		Profile.Classify(composer).State.ShouldBe(TerminalScreenVerdictState.Done);
+	}
+
+	[TestCase("? for shortcuts", TerminalScreenVerdictState.Busy, "Waiting for 1 background task")]
+	[TestCase("Escape: stop", TerminalScreenVerdictState.Busy, "Thinking...")]
+	[TestCase("↑↓ Navigate • Tab Amend | Enter to confirm", TerminalScreenVerdictState.InputRequested, "Awaiting selection")]
+	public void Wrapped_background_commands_do_not_hide_foreground_activity(string footer, TerminalScreenVerdictState state, string description)
+	{
+		var screen = TerminalScreenSnapshot.FromRows([
+			new("⠹ Thinking...", false, []), new(Rule, false, []), new(">", false, []), new(Rule, false, []),
+			new("● [16:11:34] echo esc to cancel run", false, []), new("ning", true, []),
+			new(Rule, false, []), new(footer, false, [])
+		], 36, true);
+		var verdict = Profile.Classify(screen);
+		verdict.State.ShouldBe(state);
+		verdict.Description.ShouldBe(description);
+	}
+
+	[TestCase("esc to cancel")]
+	[TestCase("Navigate · enter confirm")]
+	public void Completed_commands_are_not_footer_hints(string text)
+	{
+		Profile.Classify($"{Rule}\n>\n{Rule}\n● [16:11:34] echo {text} completed\n{Rule}\n? for shortcuts")
+			.State.ShouldBe(TerminalScreenVerdictState.Done);
+	}
+
+	[Test]
 	public void Incomplete_subagent_panel_does_not_turn_task_names_into_keyboard_hints()
 	{
 		var verdict = Profile.Classify($"{Rule}\n>\n{Rule}\n● Agent(review: ↑/↓ Navigate · enter Confirm)\n● Agent(review: esc to cancel)");
@@ -116,6 +157,7 @@ public sealed class AgyScreenProfileTests
 
 	[TestCase("Do you trust the contents of this project?\n> Yes, I trust this folder\n  No, exit")]
 	[TestCase("> Allow\n  Deny\n↑/↓ Navigate · enter Confirm")]
+	[TestCase("Allow calling this tool?\n› 1) Yes\n  2) No\n↑/↓ Navigate • Tab Amend\nEsc cancel")]
 	public void Selection_needs_a_user_answer(string text)
 	{
 		var verdict = Profile.Classify(text);
@@ -126,9 +168,12 @@ public sealed class AgyScreenProfileTests
 	}
 
 	[TestCase("> Yes, I trust this folder\n  No, exit", "↑/↓ Navigate · enter Confirm", true)]
+	[TestCase("> Yes, I trust this folder\n  No, exit", "↑/↓ Navigate · enter Confirm\r\n      Gemini Neon · high\r\n", true)]
+	[TestCase("> Yes, I trust this folder\n  No, exit", "↑/↓ Navigate · enter Confirm\ncustom status\nsecond line", true)]
+	[TestCase("  Yes, I trust this folder\n> No, exit", "↑/↓ Navigate · enter Confirm\n            Gemini Neon · high", false)]
+	[TestCase("› Yes, I trust this folder\n  No, exit", "↑↓ Navigate • Enter to confirm | ^c quit", true)]
 	[TestCase("  Yes, I trust this folder\n> No, exit", "↑/↓ Navigate · enter Confirm", false)]
 	[TestCase("> Yes, I trust this folder\n  No, exit", "", false)]
-	[TestCase("> Yes, I trust this folder\n  No, exit", "↑/↓ Navigate · enter Confirm\n> Allow", false)]
 	public void Only_a_complete_affirmative_trust_menu_can_be_confirmed_by_a_reviewer(string choices, string footer, bool confirm)
 	{
 		var verdict = Profile.Classify($"""

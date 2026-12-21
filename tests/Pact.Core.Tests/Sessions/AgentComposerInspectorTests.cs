@@ -1,3 +1,4 @@
+using Pact.Core.Agents;
 using Pact.Core.ScreenVerdictProfiles;
 using Pact.Core.Sessions;
 
@@ -24,6 +25,49 @@ public sealed class AgentComposerInspectorTests
 		var verdict = profile.Classify(screen);
 		verdict.State.ShouldBe(TerminalScreenVerdictState.InputRequested);
 		verdict.PromptIsEmpty.ShouldBeNull();
+	}
+
+	[TestCase(false)]
+	[TestCase(true)]
+	public void Codex_permission_menu_above_model_footer_has_no_draft(bool wrapped)
+	{
+		var screen = TerminalScreenSnapshot.FromRows([
+			new("Worked for 3s", false, []), new("Allow this command?", false, []),
+			new("› 1. Yes", false, []),
+			.. (wrapped ? new[] { new TerminalScreenRow("and remember", true, []) } : []),
+			new("  2. No", false, []), new("Press enter to confirm · esc to cancel", false, []),
+			new("GPT-6.1-Sol medium · main", false, [])], 80, true);
+		var profile = CodexScreenProfile.Instance;
+		var verdict = profile.Classify(screen);
+		verdict.State.ShouldBe(TerminalScreenVerdictState.InputRequested);
+		verdict.PromptIsEmpty.ShouldBeNull();
+		profile.FindDraftEnd(screen).ShouldBeNull();
+	}
+
+	[TestCase(AgentKind.Claude, "❯", true)]
+	[TestCase(AgentKind.Agy, ">", false)]
+	[TestCase(AgentKind.Codex, "›", true)]
+	public void Menu_choices_can_have_wrapping_and_descriptions(AgentKind kind, string cursor, bool first)
+	{
+		var screen = TerminalScreenSnapshot.FromRows([
+			new("Allow this command?", false, []),
+			new($"{(first ? cursor : " ")} 1. Yes, allow running dotnet build", false, []),
+			new("and remember", true, []), new("     for this session", false, []), new("", false, []),
+			new($"{(first ? " " : cursor)} 2. No", false, []),
+			new("Press enter to confirm · esc to cancel", false, [])], 40, true);
+		var verdict = AgentScreenProfileSelector.ForKind(kind).Classify(screen);
+		verdict.State.ShouldBe(TerminalScreenVerdictState.InputRequested);
+		verdict.PromptIsEmpty.ShouldBeNull();
+	}
+
+	[TestCase("Other text")]
+	[TestCase("────────────────────")]
+	public void Codex_numbered_draft_cannot_borrow_a_choice_from_history(string boundary)
+	{
+		var screen = TerminalScreenSnapshot.FromRows([
+			new("2. old choice", false, []), new(boundary, false, []), new("› 1) fix build", false, []),
+			new("esc to cancel", false, []), new("GPT-6.1-Sol medium · main", false, [])], 80, true);
+		CodexScreenProfile.Instance.Classify(screen).PromptIsEmpty.ShouldBe(false);
 	}
 
 	[Test]

@@ -711,7 +711,7 @@ public sealed class AgentControlCompositionTests
 		› 1. Trust and continue
 		  2. Back to Agent Command Center
 
-		  enter continue · esc back
+		  enter continue · esc back · ^c quit
 		""";
 
 	private const string ClaudeReviewerTrustMenu = """
@@ -734,6 +734,8 @@ public sealed class AgentControlCompositionTests
 		.Replace("  Yes, I trust this folder", "> Yes, I trust this folder", StringComparison.Ordinal);
 
 	private const string AgyReviewerTrustMenu = """
+		Accessing workspace:
+
 		D:\Work\Project
 
 		Do you trust the contents of this project?
@@ -744,6 +746,7 @@ public sealed class AgentControlCompositionTests
 		  No, exit
 
 		  ↑/↓ Navigate · enter Confirm
+		                                                                Gemini Neon · high
 		""";
 
 	private static string AgyToken(string workspace)

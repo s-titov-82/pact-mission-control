@@ -1,6 +1,6 @@
-Run Bash, Codex and Antigravity sessions in Pact on Ubuntu. This preview adds
-Linux PTYs, desktop notifications, conversation transfer between Codex and
-Antigravity, and WebKitGTK tabs with persistent cookies and page monitoring.
+The Ubuntu preview now shows an hourglass while Antigravity waits for
+background commands or subagents. Codex reviewers also recognize the
+folder trust prompt with the extra quit shortcut seen on Ubuntu.
 
 Tested on Ubuntu 26.04 x64 with GNOME and XWayland. The portable archive needs
 the .NET 10 runtime, GTK 3, WebKitGTK 4.1, SQLite and util-linux. Install

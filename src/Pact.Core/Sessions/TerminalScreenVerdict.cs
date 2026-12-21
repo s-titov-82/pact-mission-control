@@ -50,6 +50,9 @@ public sealed record TerminalScreenVerdict(
 	bool? PromptIsEmpty = null,
 	TerminalPromptEvidence? PromptEvidence = null)
 {
+	/// <summary>Foreground work ended, but the client still lists active background work.</summary>
+	internal bool IsWaitingForBackground { get; init; }
+
 	/// <summary>Whether the completion ends background maintenance without a new reply.</summary>
 	internal bool IsBackgroundCompletion { get; init; }
 }

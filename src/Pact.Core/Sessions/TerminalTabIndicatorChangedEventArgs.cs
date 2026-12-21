@@ -25,6 +25,9 @@ public sealed class TerminalTabIndicatorChangedEventArgs(
 	/// <summary>Latest accepted text describing the classifier state.</summary>
 	public string Description { get; } = description;
 
+	/// <summary>Show a wait icon while retaining the busy indicator for delivery and attention rules.</summary>
+	public bool IsWaitingForBackground { get; init; }
+
 	/// <summary>Whether all pending unread completions came from automatic review turns.</summary>
 	public bool HasReviewTurnUnread { get; init; }
 }

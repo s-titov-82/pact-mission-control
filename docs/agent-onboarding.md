@@ -91,6 +91,23 @@ markers end the assistant message that each profile extracts, so a screen may
 carry unrelated text between the message and its closing marker. The classifier
 reports `InputRequested` with the pending question as its status line.
 The folder-trust status identifies which startup action the menu allows.
+Keyboard hints can vary in case, spacing, separators and trailing shortcuts.
+Keep the trust question, selected option, alternative and key actions paired
+when updating a menu. A new hint must never turn an unrelated question into
+an automatic confirmation.
+Reviewer startup matches the trust controls without requiring them to end
+the screen. Clients may append arbitrary status lines. For the Codex Quit
+menu, an unfamiliar suffix limits automatic confirmation to reviewers.
+
+An idle Agy composer may still have a live panel below its closing rule.
+Count agent rows and timestamped commands ending in `running`
+only in that panel. A foreground question or activity takes precedence.
+The tab stays busy while background work remains.
+An hourglass replaces the spinner during this wait, including when Claude
+reports remaining shells or background agents. This is a visual substatus
+of Busy. It keeps the activity epoch and delivery queue intact. A question
+takes priority, and waiting alone never triggers an unread notification.
+
 The classifier also reports `PromptIsEmpty`: `true` means delivery may treat
 the composer as empty, `false` means it contains reliably detected unsent text,
 and `null` means the screen cannot answer. Claude and Codex inspect Dim only
@@ -175,7 +192,10 @@ when it recognizes the folder-trust dialog. For Codex's **Folder access** menu
 this requires the startup dialog with **Trust and continue** selected. Claude
 folder trust is automatic only at reviewer startup. When **No, exit** is first
 and selected, Pact moves down once and waits for a stable screen showing
-**Yes, I trust this folder** selected before sending Enter. A prompt
+**Yes, I trust this folder** selected before sending Enter. xterm focus,
+device attribute and mode reports reach the process but do not count as
+typing. A batch containing any user key still blocks reviewer confirmation.
+A prompt
 sender waits on one bounded budget covering first output, the settle delay, and
 trust handling. Right before prompt submission, Pact checks a fresh screen capture
 (`ITerminalWebViewHost.CaptureScreenAsync`) for a question. After Enter, Pact

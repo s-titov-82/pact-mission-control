@@ -103,10 +103,6 @@ public static class AgentComposerInspector
 			{
 				continue;
 			}
-			if (IsNumberedOption(trimmed[1..]))
-			{
-				return (-1, -1);
-			}
 			if (bordered)
 			{
 				var upper = index - 1;
@@ -129,7 +125,7 @@ public static class AgentComposerInspector
 			}
 			// The composer ends at Codex's status footer; hint rows such as
 			// "? for shortcuts" may follow it.
-			for (var footer = index + 1; footer < screen.Rows.Length; footer++)
+			for (var footer = screen.Rows.Length - 1; footer > index; footer--)
 			{
 				if (!screen.Rows[footer].IsWrapped && IsCodexFooter(screen.Rows[footer].Text))
 				{
@@ -141,7 +137,8 @@ public static class AgentComposerInspector
 					{
 						return (index, footer - 1);
 					}
-					return (index, footer);
+					// Codex also keeps the model footer visible under permission menus.
+					return IsSelectionAt(screen, index, trimmed, footer) ? (-1, -1) : (index, footer);
 				}
 			}
 			return (-1, -1);
@@ -157,15 +154,17 @@ public static class AgentComposerInspector
 	/// </summary>
 	private static bool IsCodexFooter(string text)
 	{
-		foreach (var segment in text.Split(" · "))
+		var separator = text.AsSpan().IndexOfAny('·', '•', '|');
+		if (separator <= 0 || separator + 1 >= text.Length || !char.IsWhiteSpace(text[separator - 1])
+			|| !char.IsWhiteSpace(text[separator + 1]) || text.AsSpan(separator + 1).IsWhiteSpace())
 		{
-			var words = segment.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-			if (words.Length >= 2 && CodexReasoningEfforts.Contains(words[^1], StringComparer.OrdinalIgnoreCase))
-			{
-				return true;
-			}
+			return false;
 		}
-		return false;
+		var words = text[..separator].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+		return words.Length >= 2 && CodexReasoningEfforts.Contains(words[^1], StringComparer.OrdinalIgnoreCase)
+			&& (words[0].StartsWith("gpt-", StringComparison.OrdinalIgnoreCase)
+				|| words[0].StartsWith("codex", StringComparison.OrdinalIgnoreCase)
+				|| words[0].Any(char.IsAsciiDigit));
 	}
 
 	/// <summary>
@@ -191,26 +190,55 @@ public static class AgentComposerInspector
 			{
 				continue;
 			}
-			if (!IsNumberedOption(text[1..]))
-			{
-				return false;
-			}
-			var sibling = screen.Rows.Where((_, rowIndex) => rowIndex != index)
-				.Any(row => IsNumberedOption(row.Text));
-			var hint = screen.Rows.Skip(index + 1).Any(row =>
-				row.Text.Contains("enter to confirm", StringComparison.OrdinalIgnoreCase)
-				|| row.Text.Contains("enter to select", StringComparison.OrdinalIgnoreCase)
-				|| row.Text.Contains("esc to cancel", StringComparison.OrdinalIgnoreCase)
-				|| row.Text.Contains("esc to go back", StringComparison.OrdinalIgnoreCase));
-			return sibling && hint;
+			return IsSelectionAt(screen, index, text, screen.Rows.Length);
 		}
 		return false;
+	}
+
+	private static bool IsSelectionAt(TerminalScreenSnapshot screen, int index, string selected, int end)
+	{
+		if (!IsNumberedOption(selected[1..]) || !(HasSibling(-1) || HasSibling(1)))
+		{
+			return false;
+		}
+		for (var i = index + 1; i < end; i++)
+		{
+			if (TerminalHints.Selection().IsMatch(screen.Rows[i].Text))
+			{
+				return true;
+			}
+		}
+		return false;
+
+		bool HasSibling(int step)
+		{
+			// A choice can wrap, then have a short indented description and a blank line.
+			var gap = 0;
+			for (var i = index + step; i >= 0 && i < end; i += step)
+			{
+				var row = screen.Rows[i];
+				if (row.IsWrapped)
+				{
+					continue;
+				}
+				if (IsNumberedOption(row.Text))
+				{
+					return true;
+				}
+				if (++gap > 2 || IsRule(row.Text) || (row.Text.Length > 0 && !char.IsWhiteSpace(row.Text[0])))
+				{
+					break;
+				}
+			}
+			return false;
+		}
 	}
 
 	internal static bool IsNumberedOption(string text)
 	{
 		var value = text.TrimStart();
-		var dot = value.IndexOf('.', StringComparison.Ordinal);
-		return dot > 0 && !value.AsSpan(0, dot).ContainsAnyExceptInRange('0', '9');
+		var delimiter = value.AsSpan().IndexOfAny('.', ')');
+		return delimiter > 0 && delimiter + 1 < value.Length && char.IsWhiteSpace(value[delimiter + 1])
+			&& !value.AsSpan(0, delimiter).ContainsAnyExceptInRange('0', '9');
 	}
 }

@@ -21,10 +21,7 @@ public sealed partial class CodexScreenProfile : AgentScreenProfileBase
 	protected override string ComposerPromptCharacters => "›";
 
 	/// <inheritdoc />
-	protected override string[] ScrollMarkers => ["Jump to bottom (ctrl+End)"];
-
-	/// <inheritdoc />
-	protected override string[] ResumeSessionMarkers => ["Resume a previous session"];
+	protected override string[] ResumeSessionMarkers => ["Resume a previous session", "Resume a previous conversation"];
 
 	/// <inheritdoc />
 	protected override string TrustRequestMarker => "Do you trust the contents of this directory?";
@@ -32,36 +29,51 @@ public sealed partial class CodexScreenProfile : AgentScreenProfileBase
 	/// <inheritdoc />
 	private protected override string? DescribeTrustRequest(string screen)
 	{
+		if (!screen.Contains("trust", StringComparison.OrdinalIgnoreCase))
+		{
+			return null;
+		}
 		var menu = FolderAccessMenuRx().Match(screen);
 		if (!menu.Success)
 		{
-			return base.DescribeTrustRequest(screen) is null ? null : "Folder access selection";
+			return base.DescribeTrustRequest(screen) is not null || UnrecognizedTrustMenuRx().IsMatch(screen)
+				? "Folder access selection" : null;
 		}
 
 		var header = screen.AsSpan(0, menu.Index);
 		if (!IsMenuCursor(menu.Groups["trust"].ValueSpan) || menu.Groups["cancelSelected"].Length != 0
-			|| !header.Contains("Trust this folder?", StringComparison.Ordinal))
+			|| !header.Contains("Trust this folder?", StringComparison.OrdinalIgnoreCase))
 		{
 			return "Folder access selection";
 		}
 
-		var footer = menu.Groups["footer"].Value;
-		return menu.Groups["cancel"].Value switch
+		if (menu.Groups["quit"].Success && menu.Groups["quitKey"].Success)
 		{
-			"Quit" when footer.EndsWith("· esc quit", StringComparison.Ordinal) => TrustPromptDescription,
-			// Codex reuses this menu when opening a folder from the agent center.
-			"Back to Agent Command Center" when footer.EndsWith("· esc back", StringComparison.Ordinal)
-				&& header.Contains("Folder access", StringComparison.Ordinal) => ReviewerTrustPromptDescription,
-			_ => "Folder access selection"
-		};
+			// Only reviewers may accept unfamiliar status text after the startup controls.
+			return KnownStartupSuffixRx().IsMatch(screen.AsSpan(menu.Index + menu.Length))
+				? TrustPromptDescription : ReviewerTrustPromptDescription;
+		}
+		// Codex reuses this menu when opening a folder from the agent center.
+		return menu.Groups["back"].Success && menu.Groups["backKey"].Success
+			&& header.Contains("Folder access", StringComparison.OrdinalIgnoreCase)
+			? ReviewerTrustPromptDescription : "Folder access selection";
 	}
 
-	[GeneratedRegex(
-		@"^[ \t]*(?<trust>\S*)[ \t]*1\. Trust and continue[ \t]*\r?\n"
-		+ @"[ \t]*(?<cancelSelected>\S*)[ \t]*2\. (?<cancel>[^\r\n]*?)[ \t]*\r?\n"
-		+ @"\s*(?<footer>enter continue[^\r\n]*?)[ \t]*\s*\z",
-		RegexOptions.Multiline)]
+	private const string TrustChoice = @"^[ \t]*(?<trust>\S*)[ \t]*1[.)][ \t]+Trust[ \t]+and[ \t]+continue[ \t]*\r?\n";
+
+	// A changed choice or footer still blocks delivery. It is never enough to authorize Enter.
+	[GeneratedRegex(TrustChoice + @"[ \t]*\S*[ \t]*2[.)][^\r\n]*\r?\n\s*" + TerminalHints.Enter
+		+ @"continue[^\r\n]*(?:\r?\n[ \t]*[·•|][^\r\n]*){0,2}\s*\z", TerminalHints.MenuOptions)]
+	private static partial Regex UnrecognizedTrustMenuRx();
+
+	[GeneratedRegex(TrustChoice
+		+ @"[ \t]*(?<cancelSelected>\S*)[ \t]*2[.)][ \t]+(?:(?<quit>Quit)|(?<back>Back to Agent Command Center))[ \t]*\r?\n"
+		+ @"\s*" + TerminalHints.Enter + @"continue(?: and create sandbox)?" + TerminalHints.Separator
+		+ TerminalHints.Escape + @"(?:(?<quitKey>quit)|(?<backKey>(?:go[ \t]+)?back))\b", TerminalHints.MenuOptions)]
 	private static partial Regex FolderAccessMenuRx();
+
+	[GeneratedRegex(@"\A" + TerminalHints.ExtraKeys + @"\s*\z", TerminalHints.MenuOptions)]
+	private static partial Regex KnownStartupSuffixRx();
 
 	/// <inheritdoc />
 	protected override Regex InterruptedRegex => InterruptedRx();
@@ -78,10 +90,10 @@ public sealed partial class CodexScreenProfile : AgentScreenProfileBase
 	/// <inheritdoc />
 	protected override Regex InputRequestedRegex => InputRequestedRx();
 
-	[GeneratedRegex(@"(?<descr>Working)\s\(\s?\d{1,2}[hms]", RegexOptions.IgnoreCase | RegexOptions.RightToLeft)]
+	[GeneratedRegex(@"(?<descr>Working)[ \t]*\([ \t]*\d+[hms]", RegexOptions.IgnoreCase | RegexOptions.RightToLeft)]
 	private static partial Regex WorkingRx();
 
-	[GeneratedRegex(@"(?<descr>Worked\sfor\s\d{1,2}[hms])|[\s\r\n]─{25,}[\s\r\n]|(?<descr>Run /usage to use one)|>_\sOpenAI\sCodex\s\(v", RegexOptions.RightToLeft)]
+	[GeneratedRegex(@"(?<descr>Worked[ \t]+for[ \t]+\d+[hms])|\s─{25,}\s|(?<descr>Run /usage to use one)|>_\s+OpenAI\s+Codex\s+\(v", RegexOptions.RightToLeft | RegexOptions.IgnoreCase)]
 	private static partial Regex WorkedForRx();
 
 	/// <inheritdoc />
@@ -104,8 +116,8 @@ public sealed partial class CodexScreenProfile : AgentScreenProfileBase
 		return boundary.Groups["descr"].Success ? boundary.Groups["descr"].Value : null;
 	}
 
-	[GeneratedRegex(@"^[ \t]*(?:›|(?:[^\w\s][ \t]+)?(?<descr>Worked for \d+[hms])(?: \d+[hms])*"
-		+ @"[ \t]+[•·][ \t]+\d{1,2}:\d{2}[ \t]*\r?\n\s*•[ \t]+)", RegexOptions.Multiline | RegexOptions.RightToLeft)]
+	[GeneratedRegex(@"^[ \t]*(?:›|(?:[^\w\s][ \t]+)?(?<descr>Worked[ \t]+for[ \t]+\d+[hms])(?:[ \t]+\d+[hms])*"
+		+ @"[ \t]+[•·|][ \t]+\d{1,2}:\d{2}(?:[ \t]*[ap]m)?[ \t]*\r?\n\s*•[ \t]+)", TerminalHints.Options | RegexOptions.RightToLeft)]
 	private static partial Regex ReplyBoundaryRx();
 
 	[GeneratedRegex(@"■\sConversation\sinterrupted|■ request timed out|To continue this session, run", RegexOptions.RightToLeft)]
@@ -126,7 +138,8 @@ public sealed partial class CodexScreenProfile : AgentScreenProfileBase
 		Match? question = null;
 		for (var match = QuestionHeaderRx().Match(scope); match.Success; match = match.NextMatch())
 		{
-			if (scope.AsSpan(match.Index + match.Length).IndexOfAny(PromptCharacters) >= 0)
+			var tail = scope.AsSpan(match.Index + match.Length);
+			if (tail.IndexOfAny(PromptCharacters) >= 0 || SubmitAnswerRx().IsMatch(tail))
 			{
 				question = match;
 			}
@@ -137,10 +150,15 @@ public sealed partial class CodexScreenProfile : AgentScreenProfileBase
 			: (index, description);
 	}
 
-	[GeneratedRegex(@"•\s+(?<descr>[^\r\n]*?).*?\?[\s\r\n]*?[>›❯]|Question\s+\d\/\d[^\r\n]*?[\r\n\s]+(?<descr>[^\r\n]*?).*?enter to submit answer", RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.RightToLeft)]
+	private const string Progress = @"[ \t]+\d+(?:[ \t]*/[ \t]*|[ \t]+of[ \t]+)\d+";
+
+	[GeneratedRegex(TerminalHints.Enter + @"submit answer\b", TerminalHints.MenuOptions)]
+	private static partial Regex SubmitAnswerRx();
+
+	[GeneratedRegex(@"•\s+(?<descr>[^\r\n]*?).*?\?\s*?[>›❯]", RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.RightToLeft)]
 	private static partial Regex InputRequestedRx();
 
-	[GeneratedRegex(@"Question\s+\d\/\d[^\r\n]*[\r\n]\s*(?<descr>[^\r\n]*)", RegexOptions.IgnoreCase)]
+	[GeneratedRegex(@"Question" + Progress + @"[^\r\n]*[\r\n]\s*(?<descr>[^\r\n]*)", RegexOptions.IgnoreCase)]
 	private static partial Regex QuestionHeaderRx();
 
 	/// <inheritdoc />
@@ -160,17 +178,17 @@ public sealed partial class CodexScreenProfile : AgentScreenProfileBase
 
 	// Codex's MCP consent form has no bullet or Question header. Only a live
 	// submit/cancel footer distinguishes the form from an earlier transcript.
-	[GeneratedRegex(@"^[ \t]*Field \d+/\d+[ \t]*\r?\n\s*(?<descr>[^\r\n]+)"
-		+ @"(?:\r?\n[^\r\n]*){1,32}\r?\n[ \t]*enter to submit\s+esc to cancel\s*\z",
-		RegexOptions.IgnoreCase | RegexOptions.Multiline | RegexOptions.NonBacktracking)]
+	[GeneratedRegex(@"^[ \t]*Field" + Progress + @"[ \t]*\r?\n\s*(?<descr>[^\r\n]+)"
+		+ @"(?:\r?\n[^\r\n]*){1,32}\r?\n[ \t]*" + TerminalHints.Enter + @"submit(?:\s+|" + TerminalHints.Separator + ")"
+		+ TerminalHints.Escape + @"cancel(?:[ \t]*[·•|][^\r\n]+)?\s*\z", TerminalHints.Options | RegexOptions.NonBacktracking)]
 	private static partial Regex ApprovalFieldRx();
 
 	// Async questions can remain collapsed above the composer while Codex is working.
 	// Match the live queue and its answer hint next to the composer. The working line can
 	// appear after the queue while the answer is still pending.
-	[GeneratedRegex(@"^[ \t]*(?:•[ \t]+)?Queued follow-up inputs[ \t]*\r?\n"
+	[GeneratedRegex(@"^[ \t]*(?:•[ \t]+)?Queued[ \t]+follow[- ]up[ \t]+inputs?[ \t]*:?[ \t]*\r?\n"
 		+ @"(?:[ \t]*↳[^\r\n]*\r?\n)*"
-		+ @"[ \t]*\?[ \t]+(?<descr>[1-9]\d* questions?)(?:[ \t]*·[ \t]*|[ \t]*\r?\n[ \t]*|[ \t]+)"
+		+ @"[ \t]*\?[ \t]+(?<descr>[1-9]\d* questions?)(?:[ \t]*[•·|][ \t]*|[ \t]*\r?\n[ \t]*|[ \t]+)"
 		+ @"[^\r\n]{1,60}?[ \t]+to answer[ \t)]*(?:\s+•[ \t]+Working[ \t]+\([^\r\n]*\))?\s*(?:›\s*)?\z",
 		RegexOptions.IgnoreCase | RegexOptions.Multiline)]
 	private static partial Regex QueuedQuestionRx();

@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.1] - 2026-12-21
+
+### Added
+
+- An hourglass in the session tree and dashboard shows when Antigravity
+  or Claude is waiting for background tasks or subagents. The status shows
+  how many are still running.
+
+### Fixed
+
+- Automatic terminal replies during startup no longer count as typing
+  and block a reviewer's folder confirmation.
+- Antigravity, Claude and Codex reviewers now recognize folder trust
+  even when the CLI displays additional status text below the menu.
+- Antigravity sessions stay busy while timestamped commands are running
+  below the prompt. Queued prompts wait for those commands to finish.
+- Pact recognizes more variations of keyboard hints and permission menus
+  in Codex, Claude and Antigravity and distinguishes numbered drafts from
+  permission requests.
+
 ## [0.5.0] - 2026-12-19
 
 ### Added
